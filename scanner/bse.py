@@ -32,6 +32,7 @@ log = logging.getLogger("scanner.bse")
 BSE_FILE = DATA / "bse.parquet"
 BSE_DAYS = DATA / "bse_days.json"          # days already fetched (traded or not)
 CODES_FILE = DATA / "bse_codes.json"       # BSE scrip code -> ISIN (for the pre-2017 files)
+CODE_SYM_FILE = DATA / "bse_code_symbols.json"   # BSE scrip code -> our NSE symbol
 BASE = "https://www.bseindia.com/download/BhavCopy/Equity/"
 HEAD = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.bseindia.com/", "Accept": "*/*"}
 COLS = ["date", "isin", "code", "name", "open", "high", "low", "close", "prev", "volume", "value"]
@@ -115,6 +116,10 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
     """Fetch BSE days not fetched yet (weekdays from `start`; every day once inside the last 60) and
     return the cache. Keeps only stocks in our universe (matched on ISIN; pre-2017 on scrip code)."""
     end = pd.Timestamp(end or pd.Timestamp.today()).normalize()
+    if BSE_FILE.exists() and not CODE_SYM_FILE.exists():
+        # cache built before rows were matched on scrip code (old-ISIN history was dropped): rebuild once
+        log.info("BSE cache predates scrip-code matching — fetching it again once")
+        BSE_FILE.unlink(); BSE_DAYS.unlink(missing_ok=True)
     done = set(json.loads(BSE_DAYS.read_text())) if BSE_DAYS.exists() else set()
     from .data import _special_state                # weekend sessions (Muhurat, Budget day) traded on BSE too
     special = set(_special_state()["dates"])
@@ -128,6 +133,9 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
     codes = json.loads(CODES_FILE.read_text()) if CODES_FILE.exists() else {}
     frames, unreachable, raw_days = [], 0, []
     nse_isins = set(isin2sym)
+    # a split changes a stock's ISIN, never its BSE scrip code: learn code -> symbol from the newest
+    # files (processed first) and use it for older rows under an old ISIN (RAJRATAN, EBIX)
+    code2sym = json.loads(CODE_SYM_FILE.read_text()) if CODE_SYM_FILE.exists() else {}
     days.sort(reverse=True)                    # newest first: the ISIN files teach the codes for older ones
     for i in range(0, len(days), 120):
         chunk = days[i:i + 120]
@@ -147,6 +155,10 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
             if len(days) <= 60:
                 raw_days.append(b.copy())
             b["symbol"] = b["isin"].map(isin2sym)
+            known = b["symbol"].notna()
+            for c_, s_ in zip(b.loc[known, "code"], b.loc[known, "symbol"]):
+                code2sym.setdefault(c_, s_)
+            b.loc[~known, "symbol"] = b.loc[~known, "code"].map(code2sym)
             b = b.dropna(subset=["symbol"])
             frames.append(b.drop(columns=["isin", "code", "name"]))
         log.info("BSE: %d/%d days", min(i + 120, len(days)), len(days))
@@ -161,6 +173,7 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
         DATA.mkdir(parents=True, exist_ok=True)
         cache.to_parquet(BSE_FILE, index=False, compression="zstd")
     CODES_FILE.write_text(json.dumps(codes), encoding="utf-8")
+    CODE_SYM_FILE.write_text(json.dumps(code2sym), encoding="utf-8")
     BSE_DAYS.write_text(json.dumps(sorted(done)), encoding="utf-8")
     try:
         update_only(raw_days, nse_isins, set(symbols["symbol"].astype(str)))

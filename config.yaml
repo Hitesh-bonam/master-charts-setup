@@ -42,6 +42,8 @@ data:
   bse: true                    # BSE's daily files: turnover = NSE + BSE traded value (BananaPatterns' liquidity measure)
   bse_start: "2016-01-01"      # ...from this day (first run fetches ~2,800 small files, about 10 minutes)
   bse_history: true            # chart a stock on BSE for the years before it listed on NSE (as BananaPatterns does)
+  bse_only: true               # also scan stocks listed only on BSE (once liquid), as BananaPatterns does
+  nse_delisted: true           # keep companies that stopped trading (no survivorship bias), as BananaPatterns does
 
 # ---------------------------------------------------------------------------
 indicators:
@@ -107,6 +109,9 @@ bases:
 #   tlast       depth of the last contraction, %
 #   vol1050     10-day ÷ 50-day average volume
 # ---------------------------------------------------------------------------
+# compare screen rules on the values as shown (tightening 0.904 shows as 0.90x and passes "<= 0.90", as on BananaPatterns)
+screens_round_as_shown: true
+
 screens:
   VCP:
     blurb: "A market leader that pauses, coils tighter and quieter, then breaks out."

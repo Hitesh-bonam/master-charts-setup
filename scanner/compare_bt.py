@@ -38,6 +38,19 @@ def main(argv=None):
     for c in cands:
         cand_days.setdefault(c["sym"], []).append(dates[c["g"]])
     near = lambda a, b: abs((pd.Timestamp(a) - pd.Timestamp(b)).days) <= 3
+    # their BSE-only stocks show as a company name (or a symbol like A-1); ours use BSE tickers
+    syms = {c["sym"] for c in cands} | {o["sym"] for o in ours}
+    norm = lambda x: "".join(ch for ch in x.upper() if ch.isalnum())
+    by_norm = {norm(x): x for x in syms}
+    def alias(name):
+        if name in syms:
+            return name
+        k = norm(name)
+        if k in by_norm:
+            return by_norm[k]
+        hits = [x for n, x in by_norm.items() if len(n) >= 4 and k.startswith(n)]
+        return max(hits, key=len) if hits else name
+    bp = [[alias(t[0])] + list(t[1:]) for t in bp]
     used, pairs = set(), []
     for t in bp:
         j = next((k for k, o in enumerate(ours) if k not in used and o["sym"] == t[0] and near(o["in"], t[1])), None)

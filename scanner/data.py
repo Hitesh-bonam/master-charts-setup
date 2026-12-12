@@ -163,6 +163,7 @@ def bhavcopy(day) -> pd.DataFrame | None:
         "open": raw["OpnPric"], "high": raw["HghPric"], "low": raw["LwPric"],
         "close": raw["ClsPric"], "volume": raw["TtlTradgVol"].astype("float64"),
         "prev": raw["PrvsClsgPric"],
+        "isin": raw["ISIN"].astype(str).str.strip() if "ISIN" in raw else "",
     })
     return out.reset_index(drop=True)
 
@@ -203,6 +204,7 @@ def bhavcopy_old(day) -> pd.DataFrame | None:
         "date": day.normalize(), "symbol": raw["SYMBOL"].astype(str).str.strip(),
         "open": raw["OPEN"], "high": raw["HIGH"], "low": raw["LOW"], "close": raw["CLOSE"],
         "volume": raw["TOTTRDQTY"].astype("float64"), "prev": raw["PREVCLOSE"],
+        "isin": raw["ISIN"].astype(str).str.strip() if "ISIN" in raw else "",
     }).reset_index(drop=True)
 
 
@@ -282,7 +284,7 @@ def add_special_sessions(df: pd.DataFrame, only: set[str] | None = None) -> pd.D
             for k in ("open", "high", "low", "close"):
                 b[k] = (b[k] * f).round(4)
             b["volume"] = (b["volume"] / f).round()
-            adds.append(b.drop(columns="prev"))
+            adds.append(b.drop(columns=["prev", "isin"], errors="ignore"))
             ix_have = set(df.loc[(df["date"] == day) & df["symbol"].isin(INDICES), "symbol"])
             if only is None and len(ix_have) < len(INDICES):
                 ix = nse_index_closes(day)
@@ -382,53 +384,82 @@ def repair_splits(df: pd.DataFrame, jump_down: float = 0.4, jump_up: float = 0.9
 GAPS_FILE = DATA / "listing_gaps.json"
 
 
-def fill_listing_gaps(df: pd.DataFrame, eq: pd.DataFrame, since: str = "2024-01-01", min_gap_days: int = 5) -> pd.DataFrame:
-    """NSE bars for a recent listing's first weeks when Yahoo's history starts late (KPL listed on NSE
-    on 20 Apr 2026, Yahoo had it from 18 Aug). From NSE's daily files, scaled to the cache on the
-    first day both have. Stocks filled are remembered in data/listing_gaps.json."""
+def fill_listing_gaps(df: pd.DataFrame, eq: pd.DataFrame, since: str = "2016-01-01", min_gap_days: int = 5) -> pd.DataFrame:
+    """NSE bars Yahoo doesn't have, from NSE's own daily files (complete since 2024):
+      * a recent listing whose Yahoo history starts late (KPL listed 20 Apr 2026, Yahoo from 18 Aug) —
+        scaled to the cache on the first day both have;
+      * a listed stock Yahoo has nothing for at all (most SME stocks) — its whole history since 2024.
+    Stocks filled are remembered in data/listing_gaps.json (a stock with no data is retried each run
+    until NSE's files give it bars)."""
+    from concurrent.futures import ThreadPoolExecutor
+
     done = json.loads(GAPS_FILE.read_text(encoding="utf-8")) if GAPS_FILE.exists() else {}
+    if done.get("_window") != since:
+        done = {"_window": since}                 # the window changed: check every stock again
     first = df.groupby("symbol")["date"].min()
     lst = pd.to_datetime(eq.set_index("symbol")["listed"], errors="coerce")
     cal = sorted(set(df.loc[df["symbol"] == "^NSEI", "date"]))
+    if not cal:
+        return df
+    lo = pd.Timestamp(since)
     todo = {}
     for sym, ld in lst.items():
-        if sym in done or sym not in first.index or pd.isna(ld) or ld < pd.Timestamp(since):
+        if sym in done or pd.isna(ld):
             continue
-        if (first[sym] - ld).days > min_gap_days:
-            todo[sym] = (ld, first[sym])
+        st0 = max(ld, lo)
+        if sym not in first.index:
+            todo[sym] = (st0, None)                              # nothing at all from Yahoo
+        elif (first[sym] - st0).days > min_gap_days:
+            todo[sym] = (st0, first[sym])
     if not todo:
         return df
-    days = sorted({d for ld, f in todo.values() for d in cal if ld <= d <= f})
-    log.info("filling the first weeks of %d recent listings from NSE's daily files (%d days)", len(todo), len(days))
-    got = {}
-    for d in days:
-        b = bhavcopy_any(d)
-        if b is None:
-            log.warning("NSE unreachable — listing gaps will be filled next run")
-            return df
-        got[d] = b[b["symbol"].isin(set(todo))]
+    days = sorted({d for st, f in todo.values() for d in cal if st <= d and (f is None or d <= f)})
+    log.info("NSE bars Yahoo lacks: %d stocks, %d daily files", len(todo), len(days))
+    with ThreadPoolExecutor(6) as ex:
+        files = list(ex.map(bhavcopy_any, days))
+    if any(b is None for b in files):
+        log.warning("NSE unreachable for some days — missing bars will be filled next run")
+        return df
+    allb = pd.concat([b[b["symbol"].isin(set(todo))] for b in files if len(b)], ignore_index=True) if files else pd.DataFrame()
     adds = []
-    for sym, (ld, f) in todo.items():
-        rows = [got[d][got[d]["symbol"] == sym] for d in days if ld <= d <= f]
-        rows = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
-        done[sym] = 0
-        if rows.empty or f not in set(rows["date"]):
+    for sym, (st, f) in todo.items():
+        rows = allb[(allb["symbol"] == sym) & (allb["date"] >= st)] if len(allb) else pd.DataFrame()
+        if f is not None:
+            rows = rows[rows["date"] <= f]
+        if rows.empty:
+            if f is not None:
+                done[sym] = 0
             continue
-        for k in ("open", "high", "low", "close", "volume"):
+        rows = rows.sort_values("date").copy()
+        for k in ("open", "high", "low", "close", "volume", "prev"):
             rows[k] = pd.to_numeric(rows[k], errors="coerce").astype("float64")
-        ours = float(df.loc[(df["symbol"] == sym) & (df["date"] == f), "close"].iloc[0])
-        k_ = ours / float(rows.loc[rows["date"] == f, "close"].iloc[0])
-        k_ = 1.0 if abs(k_ - 1) < 0.004 else k_
-        pre = rows[rows["date"] < f].copy()
-        for c_ in ("open", "high", "low", "close"):
-            pre[c_] = (pre[c_] * k_).round(4)
-        pre["volume"] = (pre["volume"] / k_).round()
-        adds.append(pre.drop(columns=[c_ for c_ in ("prev",) if c_ in pre]))
-        done[sym] = len(pre)
+        # splits inside the stretch: NSE's previous close is adjusted on the ex-date
+        c_, pv_ = rows["close"].to_numpy(float), rows["prev"].to_numpy(float)
+        step = np.ones(len(rows))
+        rr = pv_[1:] / c_[:-1]
+        bad = np.isfinite(rr) & (rr > 0) & (np.abs(rr - 1) > 0.03)
+        step[:-1][bad] = rr[bad]
+        adj = np.cumprod(step[::-1])[::-1]
+        for k in ("open", "high", "low", "close"):
+            rows[k] = rows[k] * adj
+        rows["volume"] = rows["volume"] / adj
+        if f is not None:
+            if f not in set(rows["date"]):
+                done[sym] = 0
+                continue
+            ours = float(df.loc[(df["symbol"] == sym) & (df["date"] == f), "close"].iloc[0])
+            k_ = ours / float(rows.loc[rows["date"] == f, "close"].iloc[0])
+            k_ = 1.0 if abs(k_ - 1) < 0.004 else k_
+            rows = rows[rows["date"] < f]
+            for c_ in ("open", "high", "low", "close"):
+                rows[c_] = (rows[c_] * k_).round(4)
+            rows["volume"] = (rows["volume"] / k_).round()
+        adds.append(rows.drop(columns=["prev", "isin"], errors="ignore"))
+        done[sym] = len(rows)
     DATA.mkdir(parents=True, exist_ok=True)
     GAPS_FILE.write_text(json.dumps(done), encoding="utf-8")
     if adds:
-        log.info("listing gaps filled: %d bars", sum(len(a_) for a_ in adds))
+        log.info("NSE bars added for stocks Yahoo lacks: %d bars, %d stocks", sum(len(a_) for a_ in adds), len(adds))
         return pd.concat([df, *adds], ignore_index=True)
     return df
 
@@ -481,7 +512,7 @@ def _fill_from_nse(df: pd.DataFrame, since: pd.Timestamp, want: set[str]) -> pd.
         b = bhavcopy(d)
         if b is None or b.empty:
             continue                                   # holiday / not published yet / unreachable
-        b = b[b["symbol"].isin(want)].drop(columns="prev")
+        b = b[b["symbol"].isin(want)].drop(columns=["prev", "isin"], errors="ignore")
         have = set(stock.loc[stock["date"] == d, "symbol"])
         b = b[~b["symbol"].isin(have)]
         log.info("Yahoo had no prices for %d stocks on %s — filled from NSE's bhavcopy", len(b), d.date())
@@ -599,7 +630,7 @@ def _recent_from_nse(cached: pd.DataFrame, old: list[str], cfg: dict):
     exp = r.groupby("symbol")["close"].shift(1).fillna(r["symbol"].map(base))
     dev = (r["prev"] / exp - 1).abs() * 100
     suspects = sorted(set(r.loc[dev > tol, "symbol"]))
-    return recent.drop(columns="prev"), suspects, days[0]
+    return recent.drop(columns=["prev", "isin"], errors="ignore"), suspects, days[0]
 
 
 def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataFrame:
@@ -753,3 +784,50 @@ def now_ist() -> datetime:
 
 __all__ = ["update_prices", "load_prices", "panels", "fetch_ath_before_start", "download",
            "last_trading_day", "is_holiday", "now_ist", "np"]
+
+
+# ---------------------------------------------------------------------------
+# Stocks that stopped trading on NSE (BananaPatterns keeps them: "companies that later stopped trading
+# are included"). Their history is rebuilt from NSE's daily files.
+# ---------------------------------------------------------------------------
+DELISTED_FILE = DATA / "nse_delisted.parquet"
+
+
+def build_delisted(listed_symbols: set, listed_isins: set, start: str = "2016-01-01", end: str = "2024-01-01", workers: int = 6) -> pd.DataFrame:
+    """History of every stock in NSE's daily files from `start` that is not on NSE's list today,
+    split-adjusted with NSE's previous close (NSE adjusts it on the ex-date). Saved to DELISTED_FILE."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    days = [d for d in pd.date_range(start, pd.Timestamp.today().normalize()) if d.weekday() < 5 or
+            d.strftime("%Y-%m-%d") in set(_special_state()["dates"])]
+    frames = []
+    for i in range(0, len(days), 120):
+        with ThreadPoolExecutor(workers) as ex:
+            got = list(ex.map(bhavcopy_any, days[i:i + 120]))
+        for b in got:
+            if b is not None and len(b):
+                frames.append(b[~b["symbol"].isin(listed_symbols) & ~b["isin"].isin(listed_isins)])
+        log.info("NSE files for stocks no longer listed: %d/%d days", min(i + 120, len(days)), len(days))
+    allb = pd.concat(frames, ignore_index=True)
+    for k in ("open", "high", "low", "close", "volume", "prev"):
+        allb[k] = pd.to_numeric(allb[k], errors="coerce").astype("float64")
+    out = []
+    for sym, g in allb.dropna(subset=["close"]).groupby("symbol"):
+        g = g.sort_values("date")
+        if len(g) < 60:
+            continue
+        c, pv = g["close"].to_numpy(float), g["prev"].to_numpy(float)
+        step = np.ones(len(g))
+        r = pv[1:] / c[:-1]
+        bad = np.isfinite(r) & (r > 0) & (np.abs(r - 1) > 0.03)
+        step[:-1][bad] = r[bad]
+        adj = np.cumprod(step[::-1])[::-1]
+        out.append(pd.DataFrame({"date": g["date"].values, "symbol": sym, "open": g["open"].values * adj,
+                                 "high": g["high"].values * adj, "low": g["low"].values * adj, "close": c * adj,
+                                 "volume": g["volume"].values / adj}))
+    res = pd.concat(out, ignore_index=True)
+    res["symbol"] = res["symbol"].astype(str)
+    DATA.mkdir(parents=True, exist_ok=True)
+    res.to_parquet(DELISTED_FILE, index=False, compression="zstd")
+    log.info("stocks no longer on NSE: %d with history (%d bars)", res["symbol"].nunique(), len(res))
+    return res

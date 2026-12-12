@@ -56,12 +56,14 @@ jobs:
             data/bse.parquet
             data/bse_days.json
             data/bse_codes.json
+            data/bse_code_symbols.json
             data/bse_only.parquet
             data/bse_only.json
             data/bse_splits.json
             data/split_checks.json
             data/listing_gaps.json
             data/special_sessions.json
+            data/nse_delisted.parquet
             docs/data/backtest
           key: prices-${{ github.run_id }}
           restore-keys: prices-
@@ -86,12 +88,14 @@ jobs:
             data/bse.parquet
             data/bse_days.json
             data/bse_codes.json
+            data/bse_code_symbols.json
             data/bse_only.parquet
             data/bse_only.json
             data/bse_splits.json
             data/split_checks.json
             data/listing_gaps.json
             data/special_sessions.json
+            data/nse_delisted.parquet
             docs/data/backtest
           key: prices-${{ github.run_id }}
 

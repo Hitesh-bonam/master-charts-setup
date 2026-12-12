@@ -231,6 +231,10 @@ def main(argv=None):
         if cfg["data"].get("bse", True):
             try:
                 bse_mod.update(eq, cfg["data"].get("bse_start", "2016-01-01"))
+                if cfg["data"].get("nse_delisted", True) and not data_mod.DELISTED_FILE.exists():
+                    log.info("first run: history of stocks no longer on NSE (one-time)")
+                    data_mod.build_delisted(set(eq["symbol"].astype(str)), set(eq["isin"].dropna()),
+                                            cfg["data"].get("bse_start", "2016-01-01"))
                 if cfg["data"].get("bse_only", True) and not bse_mod.ONLY_META.exists():
                     log.info("first run: finding BSE-only stocks (one-time scan of BSE's files)")
                     bse_mod.scan_only(set(eq["isin"].dropna()), set(eq["symbol"].astype(str)),
@@ -264,6 +268,25 @@ def main(argv=None):
     stocks = df[df["symbol"].isin(sym_set)]
     idx_df = df[df["symbol"].isin(set(INDICES))]
     stocks, bse_cache, nse_first = bse_mod.attach(stocks, df.loc[df["symbol"] == "^NSEI", "date"], cfg, args.asof)
+    if cfg["data"].get("nse_delisted", True) and not args.limit:
+        # companies that stopped trading on NSE stay in (BananaPatterns: "companies that later stopped
+        # trading are included"): from the delisted file, plus any cached stock no longer on NSE's list
+        gone = df[~df["symbol"].isin(sym_set) & ~df["symbol"].isin(set(INDICES))]
+        if data_mod.DELISTED_FILE.exists():
+            dl = pd.read_parquet(data_mod.DELISTED_FILE)
+            dl = dl[~dl["symbol"].isin(sym_set) & ~dl["symbol"].isin(set(gone["symbol"]))]
+            gone = pd.concat([gone, dl], ignore_index=True)
+        if args.asof:
+            gone = gone[gone["date"] <= pd.Timestamp(args.asof)]
+        cal_ = set(df.loc[df["symbol"] == "^NSEI", "date"])
+        gone = gone[gone["date"].isin(cal_)]
+        if len(gone):
+            extra = sorted(set(gone["symbol"]))
+            stocks = pd.concat([stocks, gone], ignore_index=True)
+            symbols = symbols + extra
+            sym_set |= set(extra)
+            names.update({s_: names.get(s_) or s_ for s_ in extra})
+            log.info("stocks no longer on NSE kept in: %d", len(extra))
     if cfg["data"].get("bse_only", True):
         only, only_names = bse_mod.only_bars()
         if len(only):

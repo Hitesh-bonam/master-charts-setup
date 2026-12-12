@@ -18,3 +18,5 @@ __pycache__/
 
 # reference data copied from BananaPatterns pages — used locally by the compare_* tools, not published
 tests/bp_*.json
+data/nse_delisted.parquet
+data/bse_code_symbols.json
