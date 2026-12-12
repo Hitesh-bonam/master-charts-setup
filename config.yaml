@@ -68,7 +68,7 @@ bases:
   inner_needs_higher_low: true  # an inner base's lows must stay above the low its outer base made before it
   higher_low_tolerance_pct: 2  # ...allowing a shakeout this far under it
   higher_low_basis: close      # measure that low on closes (close) or intraday lows (low)
-  peak_lookback: 3             # a pivot close must top the 2 closes before it
+  peak_lookback: 2             # a pivot close must top the close before it
   # how the base measures are computed (matched to BananaPatterns' numbers)
   range_basis: tr_abs          # tightening = average true range (in rupees) 2nd half / 1st half
   half_split_ceil: true        # the middle day of an odd-length base goes in the 1st half

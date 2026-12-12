@@ -19,7 +19,8 @@ import pandas as pd
 from .compare_bp import match, ours_fast, parse_table
 from .config import ATH_FILE, PRICES_FILE, ROOT, load_config
 
-SETS = {"tuning": "tests/bp_reference_tables.json", "hold-out": "tests/bp_holdout_tables.json"}
+SETS = {"tuning": "tests/bp_reference_tables.json", "hold-out": "tests/bp_holdout_tables.json",
+        "fresh": "tests/bp_extra_tables.json"}
 
 
 def run(overrides: dict | None = None, verbose: bool = False) -> dict:
