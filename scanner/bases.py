@@ -165,6 +165,9 @@ class Engine:
         # base: highest high in the base; nonpoke: ... leaving out days that closed above the lid;
         # afterlid: highest high since the lid was last set (exclusive); pivot: the pivot day's high
         self.yh_mode = str(bcfg.get("young_high_line", "base"))
+        self.conf_tol = 1 - float(bcfg.get("confirm_tolerance_pct", 0)) / 100   # a close this far under the lid still holds
+        self.ft_n = int(bcfg.get("followthrough_sessions", 0))
+        self.ft_up = 1 + float(bcfg.get("followthrough_pct", 0.5)) / 100
         self.tie = bool(bcfg.get("tie_moves_start", False))
         self.tie_poke = bool(bcfg.get("tie_is_poke", False))
         self.tie_max = int(bcfg.get("tie_max_sessions", 10 ** 6))
@@ -357,7 +360,12 @@ class Engine:
                 else:
                     strong = lambda k: ct >= st_p[k] * self.confirm_skip
                 yend = self.young_high and self.young_high_hold == "end"
-                failed = [k for k in crossed if nx is not None and nxk(k) < st_p[k] and t - st_s[k] >= self.poke_age
+                # follow-through: a breakout that holds must also close higher within N sessions
+                no_ft = False
+                if self.ft_n and t + 1 < self.n:
+                    no_ft = max(c[t + 1:t + 1 + self.ft_n]) < ct * self.ft_up and t + self.ft_n < self.n
+                failed = [k for k in crossed if nx is not None and (nxk(k) < st_p[k] * self.conf_tol or (no_ft and t - st_s[k] >= ms))
+                          and t - st_s[k] >= self.poke_age
                           and not (yend and t - st_s[k] < ms)
                           and (not strong(k) or (self.skip_old_only and t - st_s[k] < ms))]
                 pokes = set(failed)

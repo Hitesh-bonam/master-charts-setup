@@ -84,6 +84,8 @@ bases:
   poke_spawns_base: all        # a close that raises a lid also starts a base of its own (same pivot: the older one counts)
   tie_moves_start: true        # a close equal to the top lid moves that base's start to the later day
   tie_is_poke: true            # ...and, like a poke, its high does not count in a young base's line
+  followthrough_sessions: 5    # an old base's breakout that holds must also close higher within 5 sessions...
+  followthrough_pct: 0.5       # ...by this %, else it only raises the lid
   zigzag_pct: 4
   zigzag_atr_mult: 2.0                # swing size used to count contractions inside a base
   count_reset: sma200          # a close under the 200-day SMA resets the base count to B1
