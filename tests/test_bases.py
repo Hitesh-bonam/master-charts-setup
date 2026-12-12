@@ -1,0 +1,178 @@
+"""Unit tests for scanner/bases.py on synthetic price series.
+
+    pytest -q
+"""
+import numpy as np
+import pandas as pd
+import pytest
+
+from scanner.bases import Engine, analyze, passes, zigzag_contractions
+from scanner.config import load_config
+
+CFG = load_config()
+
+
+def make_arr(closes, vols=None, spread=0.01):
+    c = np.asarray(closes, float)
+    n = len(c)
+    o = np.r_[c[0], c[:-1]]
+    h = np.maximum(o, c) * (1 + spread)
+    l = np.minimum(o, c) * (1 - spread)
+    v = np.asarray(vols if vols is not None else np.full(n, 1e6), float)
+    dates = pd.bdate_range("2024-01-01", periods=n)
+    s = pd.Series(c)
+    arr = {"dates": dates, "o": o, "h": h, "l": l, "c": c, "v": v}
+    for k in (10, 20, 50, 150, 200):
+        arr[f"sma{k}"] = s.rolling(k).mean().to_numpy()
+    arr["atr14"] = pd.Series(h - l).rolling(14).mean().to_numpy()
+    return arr
+
+
+def stock_at_factory(arr):
+    c = arr["c"]
+
+    def stock_at(t):
+        return {"rs": 90, "rsMom": 5, "vs50": 5.0, "vs150": 8.0, "vs200": 10.0, "fromHigh": 10.0, "aboveLow": 60.0,
+                "fromAth": 10.0, "mcap": 5000.0, "turn": 20.0, "liquid": True, "listedSess": 1000, "listedWk": 200,
+                "tt": 1, "vol1050": 0.7, "atr1050": 0.7, "ud50": 1.2, "price": float(c[t])}
+    return stock_at
+
+
+def vcp_series():
+    """Uptrend to 100, then a VCP: -20%, -10%, -5% pullbacks on falling volume, still under 100."""
+    up = list(np.linspace(40, 100, 200))
+    base = (list(np.linspace(99, 80, 10)) + list(np.linspace(81, 97, 10)) +      # T1 -20%
+            list(np.linspace(96, 87.5, 6)) + list(np.linspace(88, 96.5, 6)) +    # T2 ~-10%
+            list(np.linspace(96, 91.8, 4)) + list(np.linspace(92, 97, 4)))       # T3 ~-5%
+    closes = up + base
+    vols = [2e6] * len(up) + list(np.linspace(1.8e6, 5e5, len(base)))
+    return closes, vols
+
+
+def test_clear_vcp_is_found():
+    closes, vols = vcp_series()
+    arr = make_arr(closes, vols, spread=0.004)
+    res = analyze(arr, CFG, stock_at_factory(arr))
+    assert res["forming"], "expected an open base"
+    f = res["forming"][0]
+    m = f["m"]
+    assert m["level"] == 1
+    assert abs(m["pivot"] - 100) < 0.01
+    assert 18 <= m["baseDepth"] <= 22
+    assert m["dry"] < 0.9, "volume should dry up"
+    assert m["tcount"] >= 2
+    assert "VCP" in f["types"], f"types: {f['types']} m: {m}"
+
+
+def test_straight_uptrend_has_no_base():
+    closes = list(np.linspace(40, 120, 260))
+    arr = make_arr(closes)
+    res = analyze(arr, CFG, stock_at_factory(arr))
+    assert res["forming"] == []
+    assert res["episodes"] == []
+
+
+def test_failed_poke_raises_the_lid():
+    """A close over the pivot that falls back under it the next day is a failed poke, not a
+    breakout: the base goes on and its lid becomes the poke's close (BananaPatterns' rule)."""
+    closes, vols = vcp_series()
+    tail = [100.15, 99.0, 98.5, 99.2]
+    arr = make_arr(closes + tail, vols + [3e6] * len(tail), spread=0.004)
+    b = len(closes)
+    res = analyze(arr, CFG, stock_at_factory(arr))
+    assert not [e for e in res["episodes"] if e["b"] == b and abs(e["pivot"] - 100) < 0.01], \
+        "a one-day poke is not a breakout of the 100 base"
+    assert res["forming"], "the base is still forming"
+    assert abs(res["forming"][-1]["m"]["pivot"] - 100.15) < 1e-6, "lid rose to the poke's close"
+    assert b - res["w0"] in res["marks"]["fp"], "the poke is marked on the chart"
+
+
+def test_breakout_then_played_out():
+    closes, vols = vcp_series()
+    # breakout over 100 that holds for two days, then collapses back under the pivot
+    tail = [100.6, 100.3, 100.2, 99.0, 95.0, 91.0, 88.0, 86.0, 85.0]
+    arr = make_arr(closes + tail, vols + [3e6] * len(tail), spread=0.004)
+    b = len(closes)
+    res = analyze(arr, CFG, stock_at_factory(arr))
+    eps = [e for e in res["episodes"] if abs(e["pivot"] - 100) < 0.01]
+    assert eps and eps[0]["b"] == b, "the next two closes held above 100 -> a breakout"
+    e = eps[0]
+    assert e["po"]["d8"] is not None, "closed 8% under the pivot -> played out"
+    assert e["types"], "the base passed a screen the day before the breakout"
+
+
+def test_inner_base_needs_higher_low():
+    """A lower peak on the way down is not a base; a right-side base with a higher low is."""
+    down = list(np.linspace(100, 60, 30))                    # decline from the ATH
+    bounce = list(np.linspace(61, 75, 8)) + list(np.linspace(74, 66, 8)) + list(np.linspace(67, 74, 8))
+    arr = make_arr(list(np.linspace(30, 100, 120)) + down + bounce)
+    eng = Engine(arr, CFG)
+    w = eng.walk()
+    starts = [s for s, p in w.stack]
+    # the ATH base is open; the 75 peak on the right side (higher low than 60) is an inner base
+    assert any(abs(arr["c"][s] - 100) < 0.01 for s in starts)
+    assert any(abs(arr["c"][s] - 75) < 0.01 for s in starts)
+    # no falling close from the decline counts as a base
+    assert not any(60 < arr["c"][s] < 99 and s < 150 for s in starts)
+
+
+def test_zigzag_counts_pullbacks():
+    h = np.array([100, 98, 90, 85, 88, 95, 97, 93, 90, 92, 96, 95, 94, 96], float)
+    l = h - 0.5
+    cons = zigzag_contractions(h, l, 0, len(h) - 1, 4.0)
+    assert len(cons) >= 2
+    assert cons[0]["depth"] > cons[1]["depth"]
+
+
+def test_rules_check():
+    assert passes({"rs": 80, "coil": 0.5}, {"rs": [70, 99], "coil": [None, 0.9]})
+    assert not passes({"rs": 60}, {"rs": [70, 99]})
+    assert not passes({"rs": None}, {"rs": [70, 99]})
+
+
+def _walk(closes, highs):
+    c = np.asarray(closes, float)
+    arr = make_arr(closes, spread=0.0)
+    arr["h"] = np.maximum(np.asarray(highs, float), c)
+    return Engine(arr, CFG).walk(), c
+
+
+def test_young_base_lid_rises_under_its_high():
+    """A base too young to break out: a close over its lid that stays under the base's highest
+    high only raises the lid (the start stays); a close over that high starts a new base."""
+    up = list(np.linspace(50, 100, 60))
+    # pivot 100 with an intraday high of 104; pullback; close 102 (under 104): lid rises
+    closes = up + [98, 97, 99, 102, 99, 98]
+    highs = closes[:60] + [99, 98, 100, 103, 100, 99]
+    highs[59] = 104.0
+    w, c = _walk(closes, highs)
+    assert [s for s, p in w.stack if abs(p - 102) < 1e-9] == [59], "same start (day 59), lid now 102"
+    # the same, but the close clears 104: the young base ends and a new one starts that day
+    closes2 = up + [98, 97, 99, 105, 99, 98]
+    highs2 = closes2[:60] + [99, 98, 100, 106, 100, 99]
+    highs2[59] = 104.0
+    w2, _ = _walk(closes2, highs2)
+    assert [s for s, p in w2.stack if abs(p - 105) < 1e-9] == [63]
+
+
+def test_strong_close_over_base_high_breaks_out_at_once():
+    """An old base: a close over the lid AND over the base's highest high is a breakout even if the
+    next closes slip back; over the lid but under that high it needs two closes to hold."""
+    up = list(np.linspace(50, 100, 60))
+    body = [97, 95, 93, 94, 96, 95, 94, 96, 97, 96, 95, 96, 97, 98]      # 14 sessions under 100
+    hb = [x + 0.5 for x in body]
+    hb[3] = 103.0                                                       # the base's highest high
+    def run(poke, poke_high):
+        closes = up + body + [poke, 99.0, 98.0]
+        highs = closes[:60] + hb + [poke_high, 99.5, 98.5]
+        w, _ = _walk(closes, highs)
+        return [b for (s, p, b, lvl, o) in w.breakouts if s == 59]
+    assert run(104.0, 104.5), "over the lid and the base high: a breakout"
+    assert not run(101.0, 101.5), "under the base high and the next closes fail: a failed poke"
+
+
+def test_equal_close_moves_the_start():
+    up = list(np.linspace(50, 100, 60))
+    closes = up + [100.0, 97, 96, 98, 97, 96, 95, 96, 97, 96, 95, 96, 97]
+    w, c = _walk(closes, [x + 0.5 for x in closes])
+    assert [s for s, p in w.stack if abs(p - 100) < 1e-9] == [60], "the pivot is the LAST highest close"

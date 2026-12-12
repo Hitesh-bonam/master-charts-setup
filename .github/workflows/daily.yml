@@ -1,0 +1,124 @@
+name: Daily scan
+
+on:
+  schedule:
+    - cron: "0 11 * * 1-5"     # 16:30 IST, after the NSE close
+    - cron: "30 13 * * 1-5"    # 19:00 IST safety net (does nothing if today is already published)
+  workflow_dispatch:
+    inputs:
+      backtest:
+        description: "Rebuild the backtest files (auto = once a month)"
+        default: "auto"
+        type: choice
+        options: [auto, "yes", "no"]
+      force:
+        description: "Run even if today is a holiday / already published"
+        default: false
+        type: boolean
+
+permissions:
+  contents: write     # commit the small files under data/
+  pages: write        # publish the website
+  id-token: write
+
+concurrency:
+  group: daily-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180   # the very first run downloads everything (about an hour); daily runs take minutes
+    outputs:
+      built: ${{ steps.check.outputs.built }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Unit tests
+        run: python -m pytest -q
+
+      # Prices (~100 MB) and the backtest files live in the Actions cache, not in git,
+      # so the repository stays small. If the cache is ever evicted the next run
+      # simply downloads the full history again (about 5 minutes).
+      - name: Restore price cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/prices.parquet
+            data/bse.parquet
+            data/bse_days.json
+            data/bse_codes.json
+            data/bse_only.parquet
+            data/bse_only.json
+            data/bse_splits.json
+            data/split_checks.json
+            data/listing_gaps.json
+            data/special_sessions.json
+            docs/data/backtest
+          key: prices-${{ github.run_id }}
+          restore-keys: prices-
+
+      - name: Scan
+        run: |
+          ARGS="--backtest ${{ inputs.backtest || 'auto' }}"
+          if [ "${{ inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
+          python -m scanner.run $ARGS
+
+      - name: Did the scan build the site?
+        id: check
+        run: |
+          if [ -f docs/index.html ] && [ -f docs/data/results.json ]; then echo "built=true" >> "$GITHUB_OUTPUT"; else echo "built=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save price cache
+        if: steps.check.outputs.built == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/prices.parquet
+            data/bse.parquet
+            data/bse_days.json
+            data/bse_codes.json
+            data/bse_only.parquet
+            data/bse_only.json
+            data/bse_splits.json
+            data/split_checks.json
+            data/listing_gaps.json
+            data/special_sessions.json
+            docs/data/backtest
+          key: prices-${{ github.run_id }}
+
+      - name: Commit data (stock list, metadata, daily snapshots)
+        if: steps.check.outputs.built == 'true'
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "nothing to commit"; else
+            git commit -m "Daily scan $(date -u +%Y-%m-%d)"
+            git push
+          fi
+
+      - name: Upload site
+        if: steps.check.outputs.built == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    needs: scan
+    if: needs.scan.outputs.built == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

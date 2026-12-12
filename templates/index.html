@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ site.title }}</title>
+<meta name="description" content="{{ site.tagline }}">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2316a34a'/><path d='M6 22 L12 14 L17 18 L26 8' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="assets/style.css?v={{ version }}">
+<script>
+  try { if (localStorage.getItem("bp_theme") === "dark" || (!localStorage.getItem("bp_theme") && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark"); } catch (e) {}
+</script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">
+    <svg width="22" height="22" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="var(--up)"/><path d="M6 22 L12 14 L17 18 L26 8" stroke="white" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+    <span>{{ site.title }}</span>
+  </a>
+  <nav class="nav">
+    <a href="#/" data-nav="screens">Screens</a>
+    <a href="#/market" data-nav="market">Market</a>
+    <a href="#/backtest" data-nav="backtest">Backtest</a>
+    <a href="#/watchlist" data-nav="watchlist">Watchlist <span id="wl-count" class="pill tiny"></span></a>
+    <a href="#/learn" data-nav="learn">How it works</a>
+  </nav>
+  <div class="search">
+    <input id="search" type="search" placeholder="Search stock…" autocomplete="off" spellcheck="false">
+    <div id="search-results" class="search-results"></div>
+  </div>
+  <button id="theme" class="icon-btn" title="Dark / light">◐</button>
+</header>
+<div id="asof" class="asof"></div>
+<main id="app"><div class="loading">Loading…</div></main>
+<footer class="foot">
+  {{ site.title }} — a free, open-source breakout screener for NSE stocks. Data: NSE lists, Yahoo Finance (end of day).
+  Educational only, not investment advice.
+</footer>
+<div id="tooltip" class="tooltip"></div>
+<script src="assets/chart.js?v={{ version }}"></script>
+<script src="assets/backtest.js?v={{ version }}"></script>
+<script src="assets/app.js?v={{ version }}"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+# big / rebuilt every day — kept in the GitHub Actions cache instead of git
+data/prices.parquet
+data/bse.parquet
+data/bse_days.json
+data/bse_codes.json
+data/bse_only.parquet
+data/bse_only.json
+data/bse_splits.json
+data/split_checks.json
+data/listing_gaps.json
+data/special_sessions.json
+docs/
+debug/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# reference data copied from BananaPatterns pages — used locally by the compare_* tools, not published
+tests/bp_*.json

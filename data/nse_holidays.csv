@@ -1,0 +1,4 @@
+# Optional: NSE trading holidays (YYYY-MM-DD). The daily run already skips any day on which
+# Yahoo has no Nifty 50 bar, so this list only saves a few seconds on known holidays.
+# Add dates from https://www.nseindia.com/resources/exchange-communication-holidays
+date,description

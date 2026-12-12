@@ -1,0 +1,147 @@
+"""Price-cache update rules (no network: downloads are faked)."""
+import numpy as np
+import pandas as pd
+
+from scanner import data
+
+
+def _bars(sym, days, close):
+    return pd.DataFrame({"date": pd.to_datetime(days), "symbol": sym, "open": close, "high": close,
+                         "low": close, "close": close, "volume": 1000.0})
+
+
+def test_blank_yahoo_bar_keeps_cached_bar(monkeypatch, tmp_path):
+    days = pd.bdate_range("2026-11-02", "2026-12-11")
+    syms = [f"S{i}" for i in range(60)]
+    cached = pd.concat([_bars(s, days, 100.0) for s in syms] + [_bars("^NSEI", days, 25000.0)], ignore_index=True)
+    # Yahoo now: the last day comes back with no prices, the day before with a corrected close
+    def fake_download(symbols, cfg, start=None, **kw):
+        recent = days[days >= start]
+        out = []
+        for s in symbols:
+            c = 25000.0 if s.startswith("^") else 100.0
+            f = _bars(s, recent, c)
+            f.loc[f["date"] == recent[-2], "close"] = c + 1
+            f.loc[f["date"] == recent[-1], ["open", "high", "low", "close"]] = np.nan
+            out.append(f)
+        return pd.concat(out, ignore_index=True), []
+
+    saved = {}
+    monkeypatch.setattr(data, "SPECIAL_FILE", tmp_path / "special.json")
+    monkeypatch.setattr(data, "SPLIT_FILE", tmp_path / "splits.json")
+    monkeypatch.setattr(data, "bhavcopy_any", lambda d: pd.DataFrame(columns=["date", "symbol", *data.FIELDS, "prev"]))
+    monkeypatch.setattr(data, "download", fake_download)
+    monkeypatch.setattr(data, "load_prices", lambda: cached.copy())
+    monkeypatch.setattr(data, "save_prices", lambda df: saved.setdefault("df", df))
+    monkeypatch.setattr(data, "FAILED_FILE", tmp_path / "failed.txt")
+    monkeypatch.setattr(data, "INDICES", {"^NSEI": "Nifty 50"})
+    cfg = {"data": {"start": "2026-01-01", "update_lookback_days": 7, "nse_fill": False, "daily_source": "yahoo"}}
+    df = data.update_prices(syms, cfg)
+    last = df[df["date"] == days[-1]]
+    assert len(last) == len(syms) + 1                       # nothing lost on the blank day
+    assert (last.loc[last["symbol"] == "S0", "close"] == 100.0).all()
+    prev = df[(df["date"] == days[-2]) & (df["symbol"] == "S0")]
+    assert prev["close"].iloc[0] == 101.0                    # a real correction is applied
+    assert df["date"].max() == days[-1]
+
+
+def test_nse_daily_update_and_split(monkeypatch, tmp_path):
+    days = pd.bdate_range("2026-11-02", "2026-12-10")
+    syms = [f"S{i}" for i in range(60)]
+    cached = pd.concat([_bars(s, days, 100.0) for s in syms] + [_bars("^NSEI", days, 25000.0)], ignore_index=True)
+    new_day = pd.Timestamp("2026-12-11")
+
+    def fake_bhav(d):
+        d = pd.Timestamp(d)
+        if d not in (days[-1], new_day):
+            return pd.DataFrame(columns=["date", "symbol", *data.FIELDS, "prev"])
+        b = pd.concat([_bars(s, [d], 100.0) for s in syms], ignore_index=True)
+        b["prev"] = 100.0
+        if d == new_day:                                     # S7 had a 1:2 split: NSE halves its previous close
+            b.loc[b["symbol"] == "S7", ["open", "high", "low", "close", "prev"]] = 50.0
+        return b
+
+    full = {}
+
+    def fake_download(symbols, cfg, start=None, **kw):
+        full["syms"] = list(symbols)
+        return pd.concat([_bars(s, pd.bdate_range(start, new_day), 50.0) for s in symbols], ignore_index=True), []
+
+    monkeypatch.setattr(data, "bhavcopy", fake_bhav)
+    monkeypatch.setattr(data, "SPECIAL_FILE", tmp_path / "special.json")
+    monkeypatch.setattr(data, "SPLIT_FILE", tmp_path / "splits.json")
+    monkeypatch.setattr(data, "nse_index_closes", lambda d: _bars("^NSEI", [d], 25100.0))
+    monkeypatch.setattr(data, "now_ist", lambda: pd.Timestamp("2026-12-11 20:00"))
+    monkeypatch.setattr(data, "download", fake_download)
+    monkeypatch.setattr(data, "load_prices", lambda: cached.copy())
+    monkeypatch.setattr(data, "save_prices", lambda df: None)
+    monkeypatch.setattr(data, "FAILED_FILE", tmp_path / "failed.txt")
+    monkeypatch.setattr(data, "INDICES", {"^NSEI": "Nifty 50"})
+    df = data.update_prices(syms, {"data": {"start": "2026-11-02"}})
+    assert df["date"].max() == new_day
+    assert len(df[df["date"] == new_day]) == len(syms) + 1
+    assert full["syms"] == ["S7"]                            # only the split stock is re-downloaded
+    assert (df.loc[df["symbol"] == "S7", "close"] == 50.0).all()   # its whole history is split-adjusted
+
+
+def test_weekend_session_is_added_split_adjusted(monkeypatch, tmp_path):
+    """NSE sometimes trades on a weekend (Muhurat, Budget day). Those bars are added from the
+    bhavcopy, scaled to the cache's split-adjusted history; a base spanning one is a session longer."""
+    days = pd.bdate_range("2026-11-02", "2026-11-13")
+    sun = pd.Timestamp("2026-11-08")
+    cached = pd.concat([_bars("AAA", days, 50.0), _bars("BBB", days, 200.0)], ignore_index=True)
+
+    def fake_bhav(d):
+        assert pd.Timestamp(d) == sun
+        b = pd.concat([_bars("AAA", [sun], 102.0), _bars("BBB", [sun], 201.0)], ignore_index=True)
+        b["prev"] = [100.0, 200.0]          # AAA split 1:2 later: the cache holds it at half price
+        return b
+
+    monkeypatch.setattr(data, "SPECIAL_FILE", tmp_path / "special.json")
+    monkeypatch.setattr(data, "SPECIAL_SESSIONS", ["2026-11-08"])
+    monkeypatch.setattr(data, "bhavcopy_any", fake_bhav)
+    monkeypatch.setattr(data, "INDICES", {})
+    df = data.add_special_sessions(cached)
+    a = df[(df["symbol"] == "AAA") & (df["date"] == sun)].iloc[0]
+    b = df[(df["symbol"] == "BBB") & (df["date"] == sun)].iloc[0]
+    assert a["close"] == 51.0 and a["volume"] == 2000.0      # scaled by 50/100
+    assert b["close"] == 201.0 and b["volume"] == 1000.0     # no split: as traded
+    # filled once: a second call does not fetch again
+    monkeypatch.setattr(data, "bhavcopy_any", lambda d: (_ for _ in ()).throw(AssertionError("refetched")))
+    assert len(data.add_special_sessions(df)) == len(df)
+
+
+def test_unadjusted_split_is_repaired_from_nse_prev_close(monkeypatch, tmp_path):
+    """Yahoo sometimes leaves a split unadjusted (a -80% day). NSE's adjusted previous close that day
+    tells the factor; every earlier bar is scaled by it. A real crash (NSE agrees) is left alone."""
+    days = pd.bdate_range("2024-01-01", periods=6)
+    a = _bars("AAA", days, 500.0); a.loc[a["date"] >= days[3], ["open", "high", "low", "close"]] = 100.0   # 1:5 split
+    b = _bars("BBB", days, 500.0); b.loc[b["date"] >= days[3], ["open", "high", "low", "close"]] = 100.0   # real fall
+    df = pd.concat([a, b], ignore_index=True)
+
+    def fake(d):
+        assert pd.Timestamp(d) == days[3]
+        x = pd.concat([_bars("AAA", [d], 100.0), _bars("BBB", [d], 100.0)], ignore_index=True)
+        x["prev"] = [100.0, 500.0]          # AAA: NSE's move that day was 0% (ex-split); BBB really fell
+        return x
+
+    monkeypatch.setattr(data, "SPLIT_FILE", tmp_path / "splits.json")
+    monkeypatch.setattr(data, "bhavcopy_any", fake)
+    out = data.repair_splits(df)
+    aa = out[out["symbol"] == "AAA"]
+    assert (aa["close"] == 100.0).all() and aa["volume"].iloc[0] == 5000.0
+    assert (out[(out["symbol"] == "BBB") & (out["date"] < days[3])]["close"] == 500.0).all()
+    monkeypatch.setattr(data, "bhavcopy_any", lambda d: (_ for _ in ()).throw(AssertionError("refetched")))
+    data.repair_splits(df)                       # checked days are not fetched again
+
+
+def test_single_bar_on_wrong_scale_is_fixed_alone(monkeypatch, tmp_path):
+    days = pd.bdate_range("2024-01-01", periods=5)
+    a = _bars("AAA", days, 100.0); a.loc[a["date"] == days[2], ["open", "high", "low", "close"]] = 200.0
+    def fake(d):
+        x = _bars("AAA", [d], 100.0); x["prev"] = 100.0
+        return x
+    monkeypatch.setattr(data, "SPLIT_FILE", tmp_path / "splits.json")
+    monkeypatch.setattr(data, "bhavcopy_any", fake)
+    out = data.repair_splits(a)
+    assert (out["close"] == 100.0).all()

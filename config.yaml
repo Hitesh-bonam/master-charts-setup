@@ -1,0 +1,189 @@
+# ============================================================================
+#  VCP / base screener for NSE — every threshold lives here.
+#  Edit a number, push, and the next scheduled run uses it.
+#  Ranges are written as [min, max]; null means "no limit on that side".
+# ============================================================================
+
+site:
+  title: "master.charts"
+  tagline: "Bases, breakouts, backtests."
+  chart_months: 9              # how much history a stock card's chart shows
+  chart_sessions: 520          # daily bars shipped per stock (≈ 2 years) for the stock page
+  timezone: "Asia/Kolkata"
+
+# ---------------------------------------------------------------------------
+universe:
+  series: [EQ, BE, SM, ST]     # NSE series to scan (EQ = normal, BE = trade-for-trade, SM/ST = SME platform)
+  include_sme: true            # also read NSE's SME (Emerge) company list
+  min_price: 1                 # ₹ — price floor for the liquidity test (BananaPatterns has none)
+  min_turnover_cr: 1.0         # liquidity floor: median daily turnover, ₹ crore
+  liquidity_sessions: 20       # ...the median day of the last 20 sessions (BananaPatterns: "the MEDIAN day's traded value over the stock's own last 20 trading days")
+  min_mcap_cr: 300             # liquidity floor: market cap, ₹ crore
+  min_history_days: 0          # sessions of history a stock needs before screens use it (BananaPatterns: none)
+  # Looser floor for names kept in the site data, so the Filters panel can
+  # lower the liquidity floor without a re-run.
+  keep_min_turnover_cr: 0.25
+  keep_min_mcap_cr: 100
+  meta_refresh_days: 30        # refresh sector / industry / share count monthly (they rarely change)
+  meta_time_budget_sec: 90     # daily runs spend at most this long on metadata; the rest waits a day (0 = no limit)
+  meta_max_per_run: 900        # cap yfinance .info calls per run (keeps runs fast)
+  extra_symbols: []            # force-include symbols, e.g. ["SOMESME"]
+
+# ---------------------------------------------------------------------------
+data:
+  start: "2012-01-01"          # first day of daily history
+  batch_size: 100              # symbols per yfinance request
+  batch_sleep_sec: 1           # pause between batches
+  retries: 3                   # retry failed symbols this many times
+  daily_source: nse            # nse = NSE's official daily files (fast); yahoo = Yahoo only. NSE falls back to Yahoo by itself
+  update_lookback_days: 7      # Yahoo daily runs re-fetch this many recent days (catches late corrections)
+  split_tolerance_pct: 1.5     # re-download a symbol if cached closes disagree (split/bonus)
+  ath_before_start: true       # also fetch monthly 'max' history once, for true all-time highs
+  bse: true                    # BSE's daily files: turnover = NSE + BSE traded value (BananaPatterns' liquidity measure)
+  bse_start: "2016-01-01"      # ...from this day (first run fetches ~2,800 small files, about 10 minutes)
+  bse_history: true            # chart a stock on BSE for the years before it listed on NSE (as BananaPatterns does)
+
+# ---------------------------------------------------------------------------
+indicators:
+  rs_weights: {63: 0.4, 126: 0.2, 189: 0.2, 252: 0.2}   # RS rating weights by lookback
+  rs_momentum_sessions: 21     # "Δ vs last month" for the strength map
+  quadrant_rs_split: 50        # strong vs weak on the strength map
+  ma_partial_history: true     # moving averages start on a stock's first days (BananaPatterns does)
+  relvol_median_sessions: 20   # relative volume = today ÷ median of previous N sessions
+  updown_sessions: 50          # stock-level up/down volume window
+  hv_quarter: 63               # HVQ = highest volume in this many sessions
+  hv_year: 252                 # HVY = highest volume in this many sessions
+
+# ---------------------------------------------------------------------------
+bases:
+  min_weeks: 2.0               # a base must be OLDER than this (weeks = sessions ÷ 5): 10+ sessions
+  confirm_breakout: true       # a breakout needs the next close at/above the pivot too; else a failed poke raises the lid
+  confirm_sessions: 2          # ...for this many closes (a close back under the pivot within them = failed poke)
+  confirm_skip_mode: line      # ...unless it closed above the base's highest intraday high
+  confirm_skip_line: base      # (every day of the base counts here; for young bases poke days are left out)
+  confirm_skip_pct: 2.0        # (confirm_skip_mode: pct — the old rule: at least this % above the pivot)
+  inner_needs_higher_low: true  # an inner base's lows must stay above the low its outer base made before it
+  higher_low_tolerance_pct: 2  # ...allowing a shakeout this far under it
+  higher_low_basis: close      # measure that low on closes (close) or intraday lows (low)
+  peak_lookback: 3             # a pivot close must top the 2 closes before it
+  # how the base measures are computed (matched to BananaPatterns' numbers)
+  range_basis: tr_abs          # tightening = average true range (in rupees) 2nd half / 1st half
+  half_split_ceil: true        # the middle day of an odd-length base goes in the 1st half
+  updown_skip_first_day: true  # up/down volume skips the base's first day (its move from the pivot close)
+  confirm_skip_old_only: true  # ...and only for a base old enough to break out (a young base just raises its lid)
+  young_base_absorbs: false    # a close above the lid of a base too young to break out raises the lid instead
+  # A base too young to break out (under min_weeks): a close above its lid that stays under the
+  # highest intraday high since the base began (days that closed above the lid left out) only raises the lid (same start); a close above
+  # that high ends it and a new base starts there. Needs a base at least 2 sessions old.
+  young_base_high_line: true
+  young_high_line: nonpoke     # highest high in the base, leaving out days that closed above the lid
+  young_high_min_sessions: 2
+  poke_spawns_base: all        # a close that raises a lid also starts a base of its own (same pivot: the older one counts)
+  tie_moves_start: true        # a close equal to the top lid moves that base's start to the later day
+  tie_is_poke: true            # ...and, like a poke, its high does not count in a young base's line
+  zigzag_pct: 4
+  zigzag_atr_mult: 2.0                # swing size used to count contractions inside a base
+  count_reset: sma200          # a close under the 200-day SMA resets the base count to B1
+  failed_poke_sessions: 10     # a breakout that closes back inside within N sessions
+  history_sessions: 520        # bases / breakouts kept for charts and "earlier bases"
+
+# ---------------------------------------------------------------------------
+# Preset screens. Each rule is   measure: [min, max]
+# Measures (all computed for every base, every day):
+#   coil        Tightening — average true range % in the 2nd half of the base ÷ the 1st half
+#   dry         Volume dry-up — average volume in the 2nd half of the base ÷ the 1st half
+#   baseWk      base age in weeks (sessions ÷ 5)
+#   baseDepth   deepest fall from the pivot inside the base, %
+#   ext         now vs pivot, % (negative = still under it)
+#   level       1 = the base sits at the all-time high (nothing ever traded above it)
+#   rs          RS rating 1–99
+#   vs50/vs200  % above the 50 / 200-day SMA
+#   fromHigh    % below the 52-week high
+#   aboveLow    % above the 52-week low
+#   listedWk    weeks since listing
+#   tt          1 when the full Minervini trend template passes
+#   tcount      number of contractions (zigzag) in the base
+#   tdecr       1 when every contraction is shallower than the one before
+#   tlast       depth of the last contraction, %
+#   vol1050     10-day ÷ 50-day average volume
+# ---------------------------------------------------------------------------
+screens:
+  VCP:
+    blurb: "A market leader that pauses, coils tighter and quieter, then breaks out."
+    rules:
+      coil: [0.15, 0.9]
+      dry: [0.05, 0.9]
+      baseWk: [3, null]
+      baseDepth: [1, 35]
+      vs50: [0, null]
+      vs200: [0, null]
+      fromHigh: [0, 30]
+      aboveLow: [15, null]
+      rs: [70, 99]
+  Blue sky:
+    blurb: "Basing at its all-time high — open sky above, no trapped sellers."
+    rules:
+      level: [1, 1]
+      rs: [70, 99]
+      ext: [-20, 0]
+  Multi-year breakouts:
+    blurb: "A year-plus base finally releasing — a long coil turning back up."
+    rules:
+      baseWk: [52, null]
+      ext: [-20, 0]
+      vs200: [0, null]
+      rs: [60, 99]
+  IPO base:
+    blurb: "A young company's first proper base after listing."
+    ignore_history_floor: true
+    rules:
+      listedWk: [1, 50]
+      baseWk: [3, null]
+      baseDepth: [1, 35]
+      vs50: [0, null]
+      ext: [-20, 0]
+  Minervini VCP:
+    blurb: "Strict trend template + at least two shrinking contractions, the last one tight."
+    rules:
+      tt: [1, 1]
+      rs: [70, 99]
+      baseDepth: [8, 40]
+      tcount: [2, null]
+      tdecr: [1, 1]
+      tlast: [0, 10]
+      vol1050: [0, 1.0]
+
+# ---------------------------------------------------------------------------
+stages:
+  fresh_sessions: 5            # "Fresh breakout" = closed above the pivot within N sessions
+  played_lookback_sessions: 252 # list played-out names from this many sessions back (BananaPatterns: 12 months)
+  played_out:                  # default played-out rule (each part can be changed on the site)
+    below_pivot_pct: 8         # a close this far under the pivot
+    below_ma: 50               # a close under this SMA (after it has closed above it once); null = off
+    gain_pct: null             # optional: up this much from the pivot counts as played out (e.g. 25)
+    atr_trail_mult: null       # optional: close under highest close − N × ATR(14) (e.g. 2.5)
+
+tags:
+  squat_lookback_sessions: 20  # show the squat pill if the base squatted this recently
+  powering_up_rs_rising_sessions: 20
+
+# ---------------------------------------------------------------------------
+backtest:
+  start: "2016-04-01"
+  benchmark: "^CRSLDX"         # Nifty 500
+  stops_pct: [4, 5, 6, 7, 8, 10, 12, 15, 20]
+  lines: [sma10, sma20, sma50, sma100, sma150, sma200, ema10, ema21, ema50]
+  breakeven_pct: [5, 10, 15, 20]
+  max_hold_sessions: 1250      # safety cap (≈ 5 years) for "stop only" exits
+  defaults:                    # the settings the site opens with (BananaPatterns' house rules)
+    entry: breakout            # breakout | next_open
+    stop_pct: 8
+    line: sma50                # or "none"
+    line_exit: next_open       # next_open | close
+    cost_pct: 0.25
+    capital: 1000000
+    positions: 10
+    sizing: risk               # risk | equal
+    risk_pct: 1
+    cap_pct: 30
+    turnover_pct: 10

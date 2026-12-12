@@ -1,0 +1,85 @@
+"""BSE files: parsing, pre-NSE history and NSE+BSE turnover (no network)."""
+import io
+import zipfile
+
+import numpy as np
+import pandas as pd
+
+from scanner import bse
+from scanner.indicators import Panel
+
+CFG = {"universe": {"liquidity_sessions": 20}, "indicators": {}}
+
+
+def _zip(name, text):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr(name, text)
+    return b.getvalue()
+
+
+def test_reads_all_three_formats(monkeypatch):
+    old = "SC_CODE,SC_NAME,SC_GROUP,SC_TYPE,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,NO_TRADES,NO_OF_SHRS,NET_TURNOV,TDCLOINDI\n" \
+          "532790,TANLA,B ,Q,70,72,69,71,71,70,10,100000,7100000,\n500001,SOMEBOND,F ,D,1,1,1,1,1,1,1,1,1,\n"
+    mid = "SC_CODE,SC_NAME,SC_GROUP,SC_TYPE,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,NO_TRADES,NO_OF_SHRS,NET_TURNOV,TDCLOINDI,ISIN_CODE,TRADING_DATE\n" \
+          "532790,TANLA,B ,Q,70,72,69,71,71,70,10,100000,7100000,,INE483C01032,29-Jun-20\n"
+    new = "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,FininstrmActlXpryDt,StrkPric,OptnTp," \
+          "FinInstrmNm,OpnPric,HghPric,LwPric,ClsPric,LastPric,PrvsClsgPric,UndrlygPric,SttlmPric,OpnIntrst,ChngInOpnIntrst," \
+          "TtlTradgVol,TtlTrfVal,TtlNbOfTxsExctd,SsnId,NewBrdLotQty,Rmks,Rsvd1,Rsvd2,Rsvd3,Rsvd4\n" \
+          "2024-11-22,2024-11-22,CM,BSE,STK,532790,INE483C01032,TANLA,B,,,,,TANLA,700,720,690,710,710,700,,,,,10000,7100000,5,F1,1,,,,,\n"
+    files = {"EQ150616_CSV.ZIP": _zip("EQ150616.CSV", old), "EQ_ISINCODE_290620.zip": _zip("x.CSV", mid),
+             "BhavCopy_BSE_CM_0_0_0_20241122_F_0000.CSV": new.encode()}
+    monkeypatch.setattr(bse, "_get", lambda url: files.get(url.rsplit("/", 1)[1], b""))
+    for d in ("2016-06-15", "2020-06-29", "2024-11-22"):
+        b = bse.bhavcopy(d)
+        assert len(b) == 1 and b["code"].iloc[0] == "532790", d       # bonds etc. are dropped
+        assert abs(b["value"].iloc[0] - 0.71) < 1e-9, d                # ₹ crore
+    assert bse.bhavcopy("2016-06-15")["isin"].iloc[0] == ""             # pre-2017: matched on the scrip code
+    assert bse.bhavcopy("2024-11-23").empty
+
+
+def test_pre_nse_history_is_split_adjusted_and_joined():
+    d = pd.bdate_range("2024-01-01", periods=30)
+    # BSE: 200 for 10 days, a 1:2 split (prev close halves), then 100; NSE listing on day 25 at 101
+    close = np.r_[np.full(10, 200.0), np.full(20, 100.0)]
+    prev = np.r_[close[0], close[:-1]]
+    prev[10] = 100.0
+    cache = pd.DataFrame({"date": d, "symbol": "XYZ", "open": close, "high": close, "low": close,
+                          "close": close, "prev": prev, "volume": 1000.0, "value": close * 1000 / 1e7})
+    nse = pd.DataFrame({"date": d[25:], "symbol": "XYZ", "open": 101.0, "high": 101.0, "low": 101.0,
+                        "close": 101.0, "volume": 5.0})
+    pre = bse.pre_nse_bars(cache, nse)
+    assert pre["date"].max() < d[25] and len(pre) == 25
+    assert np.allclose(pre["close"].iloc[:10], 101.0)          # 200 -> split-adjusted 100 -> joined at 101
+    assert np.allclose(pre["close"].iloc[10:], 101.0)
+    assert np.allclose(pre["volume"].iloc[:10], 2000 / 1.01, rtol=1e-3)
+
+
+def test_turnover_adds_bse_only_while_on_nse():
+    d = pd.bdate_range("2024-01-01", periods=6)
+    px = {k: pd.DataFrame({"A": [10.0] * 6}, index=d) for k in ("open", "high", "low", "close")}
+    px["volume"] = pd.DataFrame({"A": [1e6] * 6}, index=d)                # 1 cr a day from its own bars
+    bv = pd.DataFrame({"A": [0.5] * 6}, index=d)                          # BSE adds 0.5 cr a day
+    first = pd.Series({"A": d[3]})                                        # bars before day 3 came from BSE
+    p = Panel(px, CFG, bse_value=bv, nse_first=first)
+    t = p.turnover_cr["A"].round(6).tolist()
+    assert t == [1.0, 1.0, 1.0, 1.5, 1.5, 1.5]
+
+
+def test_bse_only_daily_update_adds_newly_liquid_stock(monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr(bse, "ONLY_FILE", tmp_path / "only.parquet")
+    monkeypatch.setattr(bse, "ONLY_META", tmp_path / "only.json")
+    (tmp_path / "only.json").write_text(json.dumps({"symbols": {"111": "KEPT"}, "names": {"111": "KEPT"}, "watch": {}}))
+    frames = []
+    for d in pd.bdate_range("2026-11-02", periods=12):
+        frames.append(pd.DataFrame({"date": d, "isin": ["INE1", "INE2", "INE3"], "code": ["111", "222", "333"],
+                                    "name": ["KEPT", "NEWBIE", "NSESTK"], "open": 10.0, "high": 10.0, "low": 10.0,
+                                    "close": 10.0, "prev": 10.0, "volume": 1.0, "value": [0.2, 1.5, 9.0]}))
+    bse.update_only(frames, nse_isins={"INE3"}, nse_symbols={"NSESTK"})
+    meta = json.loads((tmp_path / "only.json").read_text())
+    assert meta["symbols"] == {"111": "KEPT", "222": "NEWBIE"}       # liquid newcomer added; NSE stock never
+    assert meta["backfill"] == ["222"]
+    d = pd.read_parquet(tmp_path / "only.parquet")
+    assert (d["symbol"] == "KEPT").sum() == 12
+    assert (d["symbol"] == "NEWBIE").sum() == 2     # kept from the day after it qualified; Yahoo fills the rest

@@ -1,0 +1,755 @@
+"""Download and cache daily OHLCV for NSE stocks and indices.
+
+The cache is one long-format parquet file (date, symbol, open, high, low, close, volume).
+Full histories (first run, new listings, splits) come from Yahoo Finance ('.NS' tickers).
+Daily runs read NSE's own end-of-day files (one bhavcopy + one index file per day) and fall
+back to Yahoo if NSE can't be reached. A symbol whose previous close no longer matches the
+cache (a split or bonus) is re-downloaded in full from Yahoo, which adjusts the history.
+Failures are logged and skipped — a bad symbol never stops the run.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import tempfile
+import time
+from datetime import date, datetime, timedelta
+
+import numpy as np
+import pandas as pd
+
+from .config import ATH_FILE, DATA, FAILED_FILE, INDICES, PRICES_FILE
+
+log = logging.getLogger("scanner.data")
+
+FIELDS = ["open", "high", "low", "close", "volume"]
+
+
+def yahoo(sym: str) -> str:
+    """NSE symbol -> Yahoo ticker (indices are passed through)."""
+    return sym if sym.startswith("^") or sym.endswith(".NS") else sym + ".NS"
+
+
+def unyahoo(tk: str) -> str:
+    if tk in INDICES:
+        return tk
+    return tk[:-3] if tk.endswith(".NS") else tk
+
+
+def _setup_yf():
+    import yfinance as yf
+
+    yf.set_tz_cache_location(tempfile.mkdtemp(prefix="yf-tz-"))
+    return yf
+
+
+def _frame_from_download(raw: pd.DataFrame, tickers: list[str]) -> pd.DataFrame:
+    """yf.download(group_by='ticker') output -> long frame."""
+    if raw is None or raw.empty:
+        return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+    parts = []
+    multi = isinstance(raw.columns, pd.MultiIndex)
+    for tk in tickers:
+        try:
+            sub = raw[tk] if multi else raw
+        except KeyError:
+            continue
+        if sub is None or sub.empty:
+            continue
+        sub = sub.rename(columns=str.lower)
+        if "close" not in sub.columns:
+            continue
+        sub = sub[["open", "high", "low", "close", "volume"]].copy()
+        sub = sub.dropna(subset=["close"])
+        if sub.empty:
+            continue
+        idx = pd.DatetimeIndex(sub.index)
+        if idx.tz is not None:
+            idx = idx.tz_convert("Asia/Kolkata").tz_localize(None)
+        sub.index = idx.normalize()
+        sub = sub[~sub.index.duplicated(keep="last")]
+        sub["symbol"] = unyahoo(tk)
+        sub.index.name = "date"
+        parts.append(sub.reset_index())
+    if not parts:
+        return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+    out = pd.concat(parts, ignore_index=True)
+    for f in FIELDS:
+        out[f] = pd.to_numeric(out[f], errors="coerce").astype("float64")
+    return out
+
+
+def download(symbols: list[str], cfg: dict, start: str | None = None, period: str | None = None,
+             interval: str = "1d", label: str = "prices") -> tuple[pd.DataFrame, list[str]]:
+    """Batched, retried yfinance download. Returns (long frame, failed symbols)."""
+    yf = _setup_yf()
+    dcfg = cfg["data"]
+    bs = int(dcfg.get("batch_size", 50))
+    pause = float(dcfg.get("batch_sleep_sec", 2))
+    retries = int(dcfg.get("retries", 3))
+    end = (date.today() + timedelta(days=1)).isoformat()
+    todo = list(dict.fromkeys(symbols))
+    frames: list[pd.DataFrame] = []
+    for attempt in range(retries + 1):
+        if not todo:
+            break
+        got: set[str] = set()
+        nb = (len(todo) + bs - 1) // bs
+        for i in range(0, len(todo), bs):
+            batch = todo[i:i + bs]
+            tks = [yahoo(s) for s in batch]
+            try:
+                kw = dict(auto_adjust=False, actions=False, progress=False, threads=True,
+                          group_by="ticker", interval=interval, timeout=30)
+                if period:
+                    raw = yf.download(tks, period=period, **kw)
+                else:
+                    raw = yf.download(tks, start=start, end=end, **kw)
+                fr = _frame_from_download(raw, tks)
+            except Exception as exc:  # yfinance raises on odd payloads
+                log.warning("%s batch %d/%d failed: %s", label, i // bs + 1, nb, exc)
+                fr = pd.DataFrame(columns=["date", "symbol", *FIELDS])
+            if not fr.empty:
+                frames.append(fr)
+                got.update(fr["symbol"].unique())
+            if (i // bs + 1) % 10 == 0:
+                log.info("%s: batch %d/%d (attempt %d)", label, i // bs + 1, nb, attempt + 1)
+            if i + bs < len(todo):
+                time.sleep(pause)
+        todo = [s for s in todo if s not in got]
+        if todo and attempt < retries:
+            log.info("%s: retrying %d symbols", label, len(todo))
+            time.sleep(pause * 2)
+    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["date", "symbol", *FIELDS])
+    out = out.drop_duplicates(["symbol", "date"], keep="last")
+    return out, todo
+
+
+BHAV_URL = "https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_{ymd}_F_0000.csv.zip"
+BHAV_SERIES = ["EQ", "BE", "BZ", "SM", "ST"]          # preferred first when a symbol trades in two
+
+
+def bhavcopy(day) -> pd.DataFrame | None:
+    """NSE's official end-of-day file for one day (free, public): every stock in one ~200 KB file.
+    Empty frame when NSE has no file for the day (holiday / not published yet); None when NSE
+    could not be reached. `prev` is NSE's previous close, already adjusted for splits and bonuses
+    on their ex-date — used to spot them."""
+    import io
+    import zipfile
+
+    import requests
+
+    day = pd.Timestamp(day)
+    url = BHAV_URL.format(ymd=day.strftime("%Y%m%d"))
+    for attempt in range(3):
+        try:
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"}, timeout=30)
+            if r.status_code == 404:
+                return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+            r.raise_for_status()
+            z = zipfile.ZipFile(io.BytesIO(r.content))
+            raw = pd.read_csv(z.open(z.namelist()[0]))
+            break
+        except Exception as e:
+            log.info("NSE bhavcopy %s: %s", day.date(), e)
+            time.sleep(3 * (attempt + 1))
+    else:
+        return None
+    raw = raw[raw["SctySrs"].isin(BHAV_SERIES)].copy()
+    raw["rank"] = raw["SctySrs"].map({s: i for i, s in enumerate(BHAV_SERIES)})
+    raw = raw.sort_values("rank").drop_duplicates("TckrSymb")
+    out = pd.DataFrame({
+        "date": day.normalize(), "symbol": raw["TckrSymb"].astype(str),
+        "open": raw["OpnPric"], "high": raw["HghPric"], "low": raw["LwPric"],
+        "close": raw["ClsPric"], "volume": raw["TtlTradgVol"].astype("float64"),
+        "prev": raw["PrvsClsgPric"],
+    })
+    return out.reset_index(drop=True)
+
+
+BHAV_OLD_URL = ("https://nsearchives.nseindia.com/content/historical/EQUITIES/{y}/{mon}/"
+                "cm{dmy}bhav.csv.zip")
+UDIFF_FROM = pd.Timestamp("2024-01-01")
+
+
+def bhavcopy_old(day) -> pd.DataFrame | None:
+    """NSE's bhavcopy in its pre-2024 format (same output as `bhavcopy`)."""
+    import io
+    import zipfile
+
+    import requests
+
+    day = pd.Timestamp(day)
+    url = BHAV_OLD_URL.format(y=day.year, mon=day.strftime("%b").upper(), dmy=day.strftime("%d%b%Y").upper())
+    for attempt in range(3):
+        try:
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"}, timeout=30)
+            if r.status_code == 404:
+                return pd.DataFrame(columns=["date", "symbol", *FIELDS, "prev"])
+            r.raise_for_status()
+            z = zipfile.ZipFile(io.BytesIO(r.content))
+            raw = pd.read_csv(z.open(z.namelist()[0]))
+            break
+        except Exception as e:
+            log.info("NSE bhavcopy (old format) %s: %s", day.date(), e)
+            time.sleep(3 * (attempt + 1))
+    else:
+        return None
+    raw.columns = [str(c).strip() for c in raw.columns]
+    raw = raw[raw["SERIES"].astype(str).str.strip().isin(BHAV_SERIES)].copy()
+    raw["rank"] = raw["SERIES"].astype(str).str.strip().map({s: i for i, s in enumerate(BHAV_SERIES)})
+    raw = raw.sort_values("rank").drop_duplicates("SYMBOL")
+    return pd.DataFrame({
+        "date": day.normalize(), "symbol": raw["SYMBOL"].astype(str).str.strip(),
+        "open": raw["OPEN"], "high": raw["HIGH"], "low": raw["LOW"], "close": raw["CLOSE"],
+        "volume": raw["TOTTRDQTY"].astype("float64"), "prev": raw["PREVCLOSE"],
+    }).reset_index(drop=True)
+
+
+def bhavcopy_any(day) -> pd.DataFrame | None:
+    day = pd.Timestamp(day)
+    return bhavcopy(day) if day >= UDIFF_FROM else bhavcopy_old(day)
+
+
+# NSE sessions held on a Saturday / Sunday (Muhurat trading, Budget days, special live sessions).
+# Yahoo misses most of them, but BananaPatterns counts them: a base that spans one is a session
+# longer. Found by probing every weekend in NSE's archives; the daily update adds new ones to
+# data/special_sessions.json.
+SPECIAL_SESSIONS = [
+    "2012-01-07", "2012-03-03", "2012-04-28", "2012-09-08", "2012-11-11", "2013-05-11", "2013-11-03",
+    "2014-03-22", "2015-02-28", "2016-10-30", "2019-10-27", "2020-02-01", "2020-11-14", "2023-11-12",
+    "2024-01-20", "2024-03-02", "2024-05-18", "2025-02-01", "2026-02-01", "2026-11-08",
+]
+SPECIAL_FILE = DATA / "special_sessions.json"
+
+
+def _special_state() -> dict:
+    try:
+        st = json.loads(SPECIAL_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        st = {}
+    st.setdefault("dates", [])
+    st.setdefault("filled", [])
+    st["dates"] = sorted(set(st["dates"]) | set(SPECIAL_SESSIONS))
+    return st
+
+
+def note_special_session(day) -> None:
+    """Remember a weekend session found by the daily update (it is already in the cache)."""
+    d = pd.Timestamp(day).strftime("%Y-%m-%d")
+    st = _special_state()
+    if d not in st["dates"] or d not in st["filled"]:
+        st["dates"] = sorted(set(st["dates"]) | {d})
+        st["filled"] = sorted(set(st["filled"]) | {d})
+        DATA.mkdir(parents=True, exist_ok=True)
+        SPECIAL_FILE.write_text(json.dumps(st, indent=1), encoding="utf-8")
+
+
+def add_special_sessions(df: pd.DataFrame, only: set[str] | None = None) -> pd.DataFrame:
+    """Add NSE's weekend sessions that the cache is missing.
+
+    `only`: fill just these symbols (freshly downloaded histories); None fills every symbol for the
+    sessions not filled before. Bhavcopy prices are as traded that day, so each bar is scaled to
+    the cache's split-adjusted history by (cached close of the day before / NSE's previous close)."""
+    if df.empty:
+        return df
+    st = _special_state()
+    first, last = df["date"].min(), df["date"].max()
+    todo = [d for d in st["dates"] if first < pd.Timestamp(d) <= last and (only is not None or d not in st["filled"])]
+    if not todo or (only is not None and not only):
+        return df
+    adds = []
+    for d in todo:
+        day = pd.Timestamp(d)
+        have = df.loc[df["date"] == day, "symbol"]
+        before = df[df["date"] < day].sort_values("date").groupby("symbol")["close"].last()
+        after = set(df.loc[df["date"] > day, "symbol"])
+        need = [s for s in before.index if s in after and not s.startswith("^")]
+        need = set(need) - set(have)
+        if only is not None:
+            need &= only
+        b = bhavcopy_any(day) if need else pd.DataFrame()
+        if b is None:
+            log.warning("NSE weekend session %s: archive unreachable — will retry next run", d)
+            continue
+        if len(b):
+            b = b[b["symbol"].isin(need)].copy()
+            ref = pd.to_numeric(b["symbol"].map(before), errors="coerce").astype("float64")
+            for k in ("open", "high", "low", "close", "volume", "prev"):
+                b[k] = pd.to_numeric(b[k], errors="coerce").astype("float64")
+            f = (ref / b["prev"]).where(lambda x: np.isfinite(x) & (x > 0), 1.0)
+            f = f.where((f - 1).abs() > 0.004, 1.0)          # rounding noise is not a split
+            for k in ("open", "high", "low", "close"):
+                b[k] = (b[k] * f).round(4)
+            b["volume"] = (b["volume"] / f).round()
+            adds.append(b.drop(columns="prev"))
+            ix_have = set(df.loc[(df["date"] == day) & df["symbol"].isin(INDICES), "symbol"])
+            if only is None and len(ix_have) < len(INDICES):
+                ix = nse_index_closes(day)
+                if len(ix):
+                    adds.append(ix[~ix["symbol"].isin(ix_have)].dropna(subset=["close"]))
+            log.info("NSE weekend session %s: added %d stock bars", d, len(b))
+        if only is None:
+            st["filled"] = sorted(set(st["filled"]) | {d})
+    if only is None:
+        DATA.mkdir(parents=True, exist_ok=True)
+        SPECIAL_FILE.write_text(json.dumps(st, indent=1), encoding="utf-8")
+    return pd.concat([df, *adds], ignore_index=True) if adds else df
+
+
+SPLIT_FILE = DATA / "split_checks.json"
+
+
+def _forget_split_checks(symbols: set | None) -> None:
+    if not SPLIT_FILE.exists():
+        return
+    if symbols is None:
+        SPLIT_FILE.unlink()
+        return
+    if not symbols:
+        return
+    st = json.loads(SPLIT_FILE.read_text(encoding="utf-8"))
+    st = {k: v for k, v in st.items() if k.split("|")[0] not in symbols}
+    SPLIT_FILE.write_text(json.dumps(st), encoding="utf-8")
+
+
+def repair_splits(df: pd.DataFrame, jump_down: float = 0.4, jump_up: float = 0.9) -> pd.DataFrame:
+    """Fix splits / bonuses Yahoo left unadjusted (GPIL's 1:5 in 2024 showed as a -80% day) and single
+    bars on the wrong scale (some Muhurat-session bars).
+
+    For every one-day move beyond the thresholds, NSE's bhavcopy for that day gives the true move
+    (NSE's close / NSE's previous close, which NSE adjusts for an action on that day). If our move
+    differs by more than 3%, f = our move / true move:
+      * the next bar undoes it (a spike): only that bar is scaled by 1/f;
+      * otherwise the history before the day is scaled by f (volume the other way).
+    Days checked are remembered in data/split_checks.json."""
+    st = json.loads(SPLIT_FILE.read_text(encoding="utf-8")) if SPLIT_FILE.exists() else {}
+    stock = df[~df["symbol"].str.startswith("^")].sort_values(["symbol", "date"])
+    g = stock.groupby("symbol")["close"]
+    prev, nxt = g.shift(1), g.shift(-1)
+    pday = stock.groupby("symbol")["date"].shift(1)
+    r = stock["close"] / prev - 1
+    ev = stock.loc[(r < -jump_down) | (r > jump_up), ["date", "symbol", "close"]].assign(prev=prev, nxt=nxt, pday=pday)
+    ev = ev.assign(date=pd.to_datetime(ev["date"])).dropna(subset=["date"])
+    todo = ev[[f"{s}|{pd.Timestamp(d):%Y-%m-%d}" not in st for s, d in zip(ev["symbol"], ev["date"])]]
+    if todo.empty:
+        return df
+    log.info("checking %d big one-day moves against NSE's own move that day", len(todo))
+    fixes, spikes, spiked = [], [], set()
+    for day, grp in todo.groupby("date"):
+        b = bhavcopy_any(day)
+        if b is None:
+            continue                                  # NSE unreachable: try again next run
+        nse = {s_: (pd.to_numeric(c_, errors="coerce"), pd.to_numeric(p_, errors="coerce"))
+               for s_, c_, p_ in zip(b["symbol"], b["close"], b["prev"])} if len(b) else {}
+        for sym, cl, pv, nx, pd_ in zip(grp["symbol"], grp["close"], grp["prev"], grp["nxt"], grp["pday"]):
+            key = f"{sym}|{day:%Y-%m-%d}"
+            st[key] = 1.0
+            if (sym, pd.Timestamp(pd_)) in spiked:
+                continue                              # the day after a spike: its move back is not a split
+            if sym not in nse or not (pv and cl):
+                continue
+            nc, npv = nse[sym]
+            if not (np.isfinite(nc) and np.isfinite(npv) and nc > 0 and npv > 0):
+                continue
+            f = (cl / pv) / (nc / npv)
+            if abs(f - 1) <= 0.03:
+                continue
+            st[key] = round(float(f), 6)
+            spike = np.isfinite(nx) and nx > 0 and abs(nx / (cl / f) - 1) < abs(nx / cl - 1) and abs(nx / cl - 1) > 0.25
+            (spikes if spike else fixes).append((sym, day, f))
+            if spike:
+                spiked.add((sym, day))
+    if fixes or spikes:
+        df = df.copy()
+        for sym, day, f in spikes:
+            m = (df["symbol"] == sym) & (df["date"] == day)
+            for k in ("open", "high", "low", "close"):
+                df.loc[m, k] = df.loc[m, k] / f
+            df.loc[m, "volume"] = (df.loc[m, "volume"] * f).round()
+            log.info("%s: the %s bar was on the wrong scale — scaled by %.4f", sym, day.date(), 1 / f)
+        for sym, day, f in fixes:
+            m = (df["symbol"] == sym) & (df["date"] < day)
+            for k in ("open", "high", "low", "close"):
+                df.loc[m, k] = df.loc[m, k] * f
+            df.loc[m, "volume"] = (df.loc[m, "volume"] / f).round()
+            log.info("%s: history before %s scaled by %.4f (split/bonus Yahoo had not adjusted)", sym, day.date(), f)
+    DATA.mkdir(parents=True, exist_ok=True)
+    SPLIT_FILE.write_text(json.dumps(st), encoding="utf-8")
+    return df
+
+
+GAPS_FILE = DATA / "listing_gaps.json"
+
+
+def fill_listing_gaps(df: pd.DataFrame, eq: pd.DataFrame, since: str = "2024-01-01", min_gap_days: int = 5) -> pd.DataFrame:
+    """NSE bars for a recent listing's first weeks when Yahoo's history starts late (KPL listed on NSE
+    on 20 Apr 2026, Yahoo had it from 18 Aug). From NSE's daily files, scaled to the cache on the
+    first day both have. Stocks filled are remembered in data/listing_gaps.json."""
+    done = json.loads(GAPS_FILE.read_text(encoding="utf-8")) if GAPS_FILE.exists() else {}
+    first = df.groupby("symbol")["date"].min()
+    lst = pd.to_datetime(eq.set_index("symbol")["listed"], errors="coerce")
+    cal = sorted(set(df.loc[df["symbol"] == "^NSEI", "date"]))
+    todo = {}
+    for sym, ld in lst.items():
+        if sym in done or sym not in first.index or pd.isna(ld) or ld < pd.Timestamp(since):
+            continue
+        if (first[sym] - ld).days > min_gap_days:
+            todo[sym] = (ld, first[sym])
+    if not todo:
+        return df
+    days = sorted({d for ld, f in todo.values() for d in cal if ld <= d <= f})
+    log.info("filling the first weeks of %d recent listings from NSE's daily files (%d days)", len(todo), len(days))
+    got = {}
+    for d in days:
+        b = bhavcopy_any(d)
+        if b is None:
+            log.warning("NSE unreachable — listing gaps will be filled next run")
+            return df
+        got[d] = b[b["symbol"].isin(set(todo))]
+    adds = []
+    for sym, (ld, f) in todo.items():
+        rows = [got[d][got[d]["symbol"] == sym] for d in days if ld <= d <= f]
+        rows = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+        done[sym] = 0
+        if rows.empty or f not in set(rows["date"]):
+            continue
+        for k in ("open", "high", "low", "close", "volume"):
+            rows[k] = pd.to_numeric(rows[k], errors="coerce").astype("float64")
+        ours = float(df.loc[(df["symbol"] == sym) & (df["date"] == f), "close"].iloc[0])
+        k_ = ours / float(rows.loc[rows["date"] == f, "close"].iloc[0])
+        k_ = 1.0 if abs(k_ - 1) < 0.004 else k_
+        pre = rows[rows["date"] < f].copy()
+        for c_ in ("open", "high", "low", "close"):
+            pre[c_] = (pre[c_] * k_).round(4)
+        pre["volume"] = (pre["volume"] / k_).round()
+        adds.append(pre.drop(columns=[c_ for c_ in ("prev",) if c_ in pre]))
+        done[sym] = len(pre)
+    DATA.mkdir(parents=True, exist_ok=True)
+    GAPS_FILE.write_text(json.dumps(done), encoding="utf-8")
+    if adds:
+        log.info("listing gaps filled: %d bars", sum(len(a_) for a_ in adds))
+        return pd.concat([df, *adds], ignore_index=True)
+    return df
+
+
+INDEX_URL = "https://nsearchives.nseindia.com/content/indices/ind_close_all_{dmy}.csv"
+NSE_INDEX_NAME = {"Nifty Consumption": "Nifty India Consumption"}
+
+
+def nse_index_closes(day) -> pd.DataFrame:
+    """NSE's official closing values of every index for one day, keyed by our index tickers."""
+    import io
+
+    import requests
+
+    day = pd.Timestamp(day)
+    try:
+        r = requests.get(INDEX_URL.format(dmy=day.strftime("%d%m%Y")),
+                         headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"}, timeout=30)
+        if not r.ok:
+            return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+        raw = pd.read_csv(io.StringIO(r.text))
+    except Exception as e:
+        log.info("NSE index closes %s: %s", day.date(), e)
+        return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+    by_name = {str(n).strip().lower(): row for n, row in raw.set_index("Index Name").iterrows()}
+    rows = []
+    for tk, name in INDICES.items():
+        row = by_name.get(NSE_INDEX_NAME.get(name, name).lower())
+        if row is None:
+            continue
+        num = lambda k: pd.to_numeric(row.get(k), errors="coerce")
+        vol = num("Volume")
+        rows.append({"date": day.normalize(), "symbol": tk, "open": num("Open Index Value"),
+                     "high": num("High Index Value"), "low": num("Low Index Value"),
+                     "close": num("Closing Index Value"), "volume": float(vol) if vol and vol > 0 else 1.0})
+    return pd.DataFrame(rows, columns=["date", "symbol", *FIELDS])
+
+
+def _fill_from_nse(df: pd.DataFrame, since: pd.Timestamp, want: set[str]) -> pd.DataFrame:
+    """Add NSE bhavcopy bars for recent weekdays where Yahoo gave most stocks no price."""
+    stock = df[~df["symbol"].str.startswith("^") & (df["date"] >= since)]
+    counts = stock.groupby("date").size()
+    full = int(counts.max()) if len(counts) else 0
+    today = now_ist()
+    # weekdays from `since` to today (today only once NSE has had time to publish, ~18:00 IST)
+    end = pd.Timestamp(today.date()) - (pd.Timedelta(days=1) if today.hour < 18 else pd.Timedelta(0))
+    days = [d for d in pd.date_range(since, end) if counts.get(d, 0) < max(50, full * 0.6)]
+    adds = []
+    for d in days:
+        b = bhavcopy(d)
+        if b is None or b.empty:
+            continue                                   # holiday / not published yet / unreachable
+        b = b[b["symbol"].isin(want)].drop(columns="prev")
+        have = set(stock.loc[stock["date"] == d, "symbol"])
+        b = b[~b["symbol"].isin(have)]
+        log.info("Yahoo had no prices for %d stocks on %s — filled from NSE's bhavcopy", len(b), d.date())
+        adds.append(b)
+        have_ix = set(df.loc[(df["date"] == d) & df["symbol"].isin(INDICES), "symbol"])
+        if len(have_ix) < len(INDICES):
+            ix = nse_index_closes(d)
+            ix = ix[~ix["symbol"].isin(have_ix)].dropna(subset=["close"])
+            if len(ix):
+                log.info("filled %d index closes for %s from NSE", len(ix), d.date())
+                adds.append(ix)
+    return pd.concat([df, *adds], ignore_index=True) if adds else df
+
+
+def clean(df: pd.DataFrame, calendar: pd.DatetimeIndex | None = None) -> pd.DataFrame:
+    """Drop junk rows and repair impossible bars."""
+    if df.empty:
+        return df
+    df = df.dropna(subset=["close"]).copy()
+    df = df[df["close"] > 0]
+    df["volume"] = df["volume"].fillna(0)
+    stock = ~df["symbol"].str.startswith("^")
+    # Yahoo pads holidays / untraded days with zero-volume flat bars
+    flat = (df["volume"] <= 0) & stock
+    df = df[~flat]
+    for f in ("open", "high", "low"):
+        df[f] = df[f].where(df[f] > 0, df["close"])
+    df["high"] = df[["high", "open", "close"]].max(axis=1)
+    df["low"] = df[["low", "open", "close"]].min(axis=1)
+    if calendar is not None:
+        is_index = df["symbol"].str.startswith("^") | df["symbol"].str.endswith(".NS")
+        df = df[df["date"].isin(calendar) | is_index]
+    return df
+
+
+def trading_calendar(df: pd.DataFrame) -> pd.DatetimeIndex:
+    """Trading days = Nifty 50 days plus any day with plenty of stock rows."""
+    idx = df.loc[df["symbol"].isin(["^NSEI", "^CRSLDX"]), "date"].unique()
+    counts = df.loc[~df["symbol"].str.startswith("^")].groupby("date").size()
+    busy = counts[counts >= max(50, int(counts.max() * 0.25))].index if len(counts) else []
+    cal = pd.DatetimeIndex(sorted(set(pd.DatetimeIndex(idx)) | set(pd.DatetimeIndex(busy))))
+    return cal
+
+
+def load_prices() -> pd.DataFrame | None:
+    if not PRICES_FILE.exists():
+        return None
+    df = pd.read_parquet(PRICES_FILE)
+    df["date"] = pd.to_datetime(df["date"])
+    return df
+
+
+def save_prices(df: pd.DataFrame) -> None:
+    DATA.mkdir(parents=True, exist_ok=True)
+    out = df.sort_values(["symbol", "date"]).reset_index(drop=True)
+    out["symbol"] = out["symbol"].astype("string")
+    out.to_parquet(PRICES_FILE, index=False, compression="zstd")
+
+
+def _split_suspects(cached: pd.DataFrame, fresh: pd.DataFrame, tol_pct: float) -> list[str]:
+    """Symbols whose freshly downloaded closes disagree with the cache on overlapping days."""
+    m = cached.merge(fresh, on=["symbol", "date"], suffixes=("_c", "_f"))
+    if m.empty:
+        return []
+    m["dev"] = (m["close_f"] / m["close_c"] - 1).abs() * 100
+    bad = m.groupby("symbol")["dev"].median()
+    return bad[bad > tol_pct].index.tolist()
+
+
+def _recent_from_nse(cached: pd.DataFrame, old: list[str], cfg: dict):
+    """New daily bars from NSE's own files: one bhavcopy + one index file per day, from the cache's
+    last day (re-read, so a bar that came from Yahoo is replaced by NSE's official one) to today.
+    Returns (bars, split/bonus suspects, first day) — or None if NSE can't be reached, so the
+    caller falls back to Yahoo."""
+    last = cached["date"].max().normalize()
+    today = pd.Timestamp(now_ist().date())
+    days = pd.date_range(last, today)                # every day: NSE sometimes trades on a weekend
+    if len(days) > 56:
+        log.info("cache is %d sessions behind — using Yahoo", len(days))
+        return None
+    want = set(old)
+    frames = []
+    for d in days:
+        b = bhavcopy(d)
+        if b is None:
+            log.warning("NSE archives unreachable — falling back to Yahoo for the daily update")
+            return None
+        if b.empty:
+            if d == today and d.weekday() < 5:   # NSE publishes in the evening; Yahoo is often earlier
+                y, _ = download(old, cfg, start=today.strftime("%Y-%m-%d"), label="today")
+                y = y[y["date"] == today].dropna(subset=["close"])
+                if len(y) > len(want) * 0.5:
+                    log.info("NSE has not published %s yet — %d bars from Yahoo for now "
+                             "(swapped for NSE's next run)", d.date(), len(y))
+                    frames.append(y)
+            continue                           # holiday
+        ix = nse_index_closes(d)
+        if ix.empty:
+            log.warning("NSE index file for %s missing — falling back to Yahoo", d.date())
+            return None
+        frames += [b[b["symbol"].isin(want)], ix]
+        log.info("NSE %s: %d stocks", d.date(), int(b["symbol"].isin(want).sum()))
+        if d.weekday() >= 5:
+            log.info("NSE traded on %s (a weekend special session)", d.date())
+            note_special_session(d)
+    if not frames:
+        return pd.DataFrame(columns=["date", "symbol", *FIELDS]), [], days[0]
+    recent = pd.concat(frames, ignore_index=True)
+    if "prev" not in recent:
+        recent["prev"] = np.nan
+    # a split / bonus shows as NSE's adjusted previous close disagreeing with ours
+    tol = float(cfg["data"].get("split_tolerance_pct", 1.5))
+    base = cached[cached["date"] < days[0]].sort_values("date").groupby("symbol")["close"].last()
+    r = recent.sort_values(["symbol", "date"])
+    exp = r.groupby("symbol")["close"].shift(1).fillna(r["symbol"].map(base))
+    dev = (r["prev"] / exp - 1).abs() * 100
+    suspects = sorted(set(r.loc[dev > tol, "symbol"]))
+    return recent.drop(columns="prev"), suspects, days[0]
+
+
+def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataFrame:
+    """Bring the parquet cache up to date for `symbols` (+ indices) and return it."""
+    dcfg = cfg["data"]
+    start = dcfg.get("start", "2012-01-01")
+    want = list(dict.fromkeys(list(symbols) + list(INDICES)))
+    cached = None if full else load_prices()
+    failed: list[str] = []
+    if cached is None or cached.empty:
+        log.info("price cache empty — full download of %d symbols since %s", len(want), start)
+        fresh, failed = download(want, cfg, start=start, label="full")
+        df = add_special_sessions(fresh, only=set(want))
+        _forget_split_checks(None)
+        df = repair_splits(df)
+    else:
+        have = set(cached["symbol"].unique())
+        new = [s for s in want if s not in have]
+        old = [s for s in want if s in have]
+        last = cached["date"].max()
+        nse = _recent_from_nse(cached, old, cfg) if dcfg.get("daily_source", "nse") == "nse" else None
+        if nse is not None:
+            recent, suspects, since = nse
+            f1 = []
+            log.info("price cache: %d symbols to %s; NSE daily files from %s (+%d new symbols)",
+                     len(have), last.date(), since.date(), len(new))
+        else:
+            since = (last - timedelta(days=int(dcfg.get("update_lookback_days", 10)))).strftime("%Y-%m-%d")
+            log.info("price cache: %d symbols to %s; Yahoo since %s (+%d new symbols)",
+                     len(have), last.date(), since, len(new))
+            recent, f1 = download(old, cfg, start=since, label="update")
+            recent = recent.dropna(subset=["close"])     # Yahoo's blank latest bars must not wipe good ones
+            suspects = _split_suspects(cached[cached["date"] >= since], recent,
+                                       float(dcfg.get("split_tolerance_pct", 1.5)))
+        if suspects:
+            log.info("history changed for %d symbols (split/bonus?) — re-downloading: %s",
+                     len(suspects), ", ".join(suspects[:20]))
+        refetch = new + suspects
+        full_new, f2 = (download(refetch, cfg, start=start, label="new") if refetch
+                        else (pd.DataFrame(columns=cached.columns), []))
+        failed = f1 + f2
+        full_new = full_new.dropna(subset=["close"])
+        keep = cached[~cached["symbol"].isin(suspects)]
+        fresh = recent[~recent["symbol"].isin(suspects)]
+        # a fresh bar replaces the cached bar of the same symbol and day; cached days Yahoo
+        # no longer returns are kept
+        key = lambda d: d["symbol"].astype(str) + "|" + d["date"].dt.strftime("%Y%m%d")
+        keep = keep[~key(keep).isin(set(key(fresh)))]
+        df = pd.concat([keep, fresh, full_new], ignore_index=True)
+        df = df[df["symbol"].isin(set(want))]
+        if nse is None and dcfg.get("nse_fill", True):
+            df = _fill_from_nse(df, pd.Timestamp(since), set(want))
+        df = add_special_sessions(df)                     # weekend sessions not added yet
+        df = add_special_sessions(df, only=set(refetch))  # ... and for the fresh full histories
+        _forget_split_checks(set(refetch))                # fresh histories: their big moves are checked again
+        df = repair_splits(df)
+    cal = trading_calendar(df)
+    df = clean(df, cal).drop_duplicates(["symbol", "date"], keep="last")
+    save_prices(df)
+    if failed:
+        FAILED_FILE.write_text("\n".join(sorted(set(failed))) + "\n", encoding="utf-8")
+        log.warning("%d symbols failed to download (see data/failed_symbols.txt)", len(set(failed)))
+    log.info("price cache saved: %d rows, %d symbols, last day %s",
+             len(df), df["symbol"].nunique(), df["date"].max().date())
+    return df
+
+
+def fetch_ath_before_start(symbols: list[str], cfg: dict) -> dict:
+    """Highest monthly close before data.start (true all-time highs for old listings). Cached."""
+    cache = json.loads(ATH_FILE.read_text(encoding="utf-8")) if ATH_FILE.exists() else {}
+    if not cfg["data"].get("ath_before_start", True):
+        return cache
+    todo = [s for s in symbols if s not in cache and not s.startswith("^")]
+    if not todo:
+        return cache
+    start = pd.Timestamp(cfg["data"].get("start", "2012-01-01"))
+    log.info("all-time highs: fetching monthly history for %d symbols", len(todo))
+    df, failed = download(todo, cfg, period="max", interval="1mo", label="ath")
+    for sym, g in df.groupby("symbol"):
+        g = g[g["date"] < start]
+        if g.empty:
+            cache[sym] = None
+        else:
+            i = g["close"].idxmax()
+            cache[sym] = [g.loc[i, "date"].strftime("%Y-%m-%d"), round(float(g.loc[i, "close"]), 2)]
+    for sym in todo:
+        cache.setdefault(sym, None)
+    ATH_FILE.write_text(json.dumps(cache), encoding="utf-8")
+    return cache
+
+
+def panels(df: pd.DataFrame, symbols: list[str] | None = None) -> dict[str, pd.DataFrame]:
+    """Long frame -> {field: wide DataFrame (dates x symbols)} on the trading calendar."""
+    if symbols is not None:
+        df = df[df["symbol"].isin(symbols)]
+    out = {}
+    for f in FIELDS:
+        w = df.pivot(index="date", columns="symbol", values=f).sort_index()
+        out[f] = w.astype("float64")
+    cols = out["close"].columns
+    for f in FIELDS:
+        out[f] = out[f].reindex(columns=cols)
+    return out
+
+
+def last_trading_day(df: pd.DataFrame) -> pd.Timestamp:
+    idx = df.loc[df["symbol"] == "^NSEI", "date"]
+    return (idx.max() if len(idx) else df["date"].max()).normalize()
+
+
+def is_holiday(today: date, holidays_csv) -> bool:
+    if today.weekday() >= 5:
+        return True
+    try:
+        h = pd.read_csv(holidays_csv, comment="#")
+        days = set(pd.to_datetime(h["date"]).dt.date)
+        return today in days
+    except Exception:
+        return False
+
+
+def latest_index_day() -> date | None:
+    """Latest day the market traded: Yahoo's last Nifty 50 bar with a price, or today if NSE has
+    already published today's bhavcopy (None if neither answers)."""
+    _setup_yf()
+    import yfinance as yf
+
+    for _ in range(3):
+        try:
+            h = yf.Ticker("^NSEI").history(period="5d", interval="1d", auto_adjust=False)
+            h = h.dropna(subset=["Close"])
+            if len(h):
+                last = pd.Timestamp(h.index[-1]).date()
+                break
+        except Exception as e:                  # network hiccup: try again
+            log.warning("Nifty check failed: %s", e)
+        time.sleep(3)
+    else:
+        last = None
+    today = now_ist().date()
+    if (last is None or last < today) and today.weekday() < 5 and not bhavcopy(today).empty:
+        return today                            # Yahoo is late or blank, but NSE has published the day
+    return last
+
+
+def now_ist() -> datetime:
+    from zoneinfo import ZoneInfo
+
+    return datetime.now(ZoneInfo("Asia/Kolkata"))
+
+
+__all__ = ["update_prices", "load_prices", "panels", "fetch_ath_before_start", "download",
+           "last_trading_day", "is_holiday", "now_ist", "np"]
