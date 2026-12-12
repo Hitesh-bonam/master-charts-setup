@@ -5232,6 +5232,9 @@
 "CAPF": {
 "tried": "2026-12-12"
 },
+"CAPF.B": {
+"tried": "2026-12-12"
+},
 "CAPILLARY": {
 "industry": "Software - Application",
 "mcap": 40335200256,
@@ -8802,6 +8805,9 @@
 "ts": "2026-12-11"
 },
 "EQUITAS": {
+"tried": "2026-12-12"
+},
+"EQUITAS.B": {
 "tried": "2026-12-12"
 },
 "EQUITASBNK": {
@@ -12554,6 +12560,9 @@
 "IDFC": {
 "tried": "2026-12-12"
 },
+"IDFC.B": {
+"tried": "2026-12-12"
+},
 "IDFCFIRSTB": {
 "industry": "Banks - Regional",
 "mcap": 723392004096,
@@ -13115,6 +13124,9 @@
 "shares": 1675840,
 "ts": "2026-12-11"
 },
+"INDRAGAS": {
+"tried": "2026-12-12"
+},
 "INDRAMEDCO": {
 "industry": "Medical Care Facilities",
 "mcap": 32030545920,
@@ -13373,6 +13385,9 @@
 "ts": "2026-12-11"
 },
 "INOXLEISURE": {
+"tried": "2026-12-12"
+},
+"INOXLEISURE.B": {
 "tried": "2026-12-12"
 },
 "INOXWIND": {
@@ -17357,6 +17372,9 @@
 "ts": "2026-12-11"
 },
 "MANPASAND": {
+"tried": "2026-12-12"
+},
+"MANPASAND.B": {
 "tried": "2026-12-12"
 },
 "MANUGRAPH": {
@@ -30341,6 +30359,9 @@
 "ts": "2026-12-12"
 },
 "UJJIVAN": {
+"tried": "2026-12-12"
+},
+"UJJIVAN.B": {
 "tried": "2026-12-12"
 },
 "UJJIVANSFB": {
