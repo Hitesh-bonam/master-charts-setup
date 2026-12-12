@@ -241,6 +241,15 @@ def _fetch_info(symbol: str, tries: int = 4) -> dict | None:
         except Exception:                       # rate limit / network: worth another try
             info, answered = {}, False
         shares = info.get("sharesOutstanding") or info.get("impliedSharesOutstanding")
+        if not shares:                          # Yahoo's quick quote often has it when the full one doesn't
+            for tk in (BSE_TICKERS.get(symbol, symbol + ".NS"), symbol + ".BO"):
+                try:
+                    shares = getattr(yf.Ticker(tk).fast_info, "shares", None)
+                except Exception:
+                    shares = None
+                if shares:
+                    answered = True
+                    break
         if info.get("sector") or shares or info.get("longName"):
             return {
                 "name": info.get("longName") or info.get("shortName"),

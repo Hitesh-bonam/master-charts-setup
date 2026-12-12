@@ -19,6 +19,7 @@ universe:
   min_turnover_cr: 1.0         # liquidity floor: median daily turnover, ₹ crore
   liquidity_sessions: 20       # ...the median day of the last 20 sessions (BananaPatterns: "the MEDIAN day's traded value over the stock's own last 20 trading days")
   min_mcap_cr: 300             # liquidity floor: market cap, ₹ crore
+  unknown_mcap: fail           # a stock with no known share count fails the market-cap floor (pass = judge on turnover alone)
   min_history_days: 0          # sessions of history a stock needs before screens use it (BananaPatterns: none)
   # Looser floor for names kept in the site data, so the Filters panel can
   # lower the liquidity floor without a re-run.

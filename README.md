@@ -203,14 +203,17 @@ Checked in Dec 2026 against numbers copied from BananaPatterns' own pages (files
 | Tightening / dry-up / up-down volume to the hundredth | 89% / 86% / 88% |
 | RS rating within 3 points (120 stocks) | 95% |
 | Market cap within 5% | 98% |
-| VCP stage counts (forming / fresh / climbing / played) | 72 / 20 / 52 / 306 vs their 77 / 20 / 52 / 367 |
+| VCP stage counts (forming / fresh / climbing / played) | 77 / 22 / 59 / 355 vs their 77 / 20 / 52 / 367 |
 | Their VCP lists — same stock in the same stage | forming 90%, fresh 75%, climbing 78%, played 68% (78% overall) |
-| VCP backtest, default settings | 867 trades, 30% won, −7.2% avg loss (theirs 862, 30%, −7.2%); avg win +28% vs +35% |
+| VCP backtest, default settings (median of 60 runs) | 884 trades, 30.2% won, −7.3% avg loss, +33.0% avg win (theirs 862, 30.0%, −7.2%, +35.2%) |
+| …the same, in runs that also hold their +844% TANLA trade | +34.8% avg win vs their +35.2% |
 
-**About the backtest multiple.** With 10 positions the book is full ~90% of the time, so one different
-trade early on changes every later one. Dropping a random 2% of our candidates moves the VCP result
-anywhere from 3.6× to 11.6×. Their 14.6× and our figure are single draws from that spread; the trade
-count, win rate and average loss above are the stable numbers.
+**About the backtest multiple and average win.** With 10 positions the book is full ~90% of the time, so
+one different trade early on changes every later one. Dropping a random 2% of our candidates moves the VCP
+multiple anywhere from 5.5× to 23.7× (their 14.6× is inside) and the average win from +28.5% to +36.0%.
+Their average win carries one +844% trade (TANLA, June 2020): with it their figure is +35.2%, without it
++32.1%; our runs that hold it give +34.8%, those that don't +33.0%. Which side of that one trade a run lands
+on is down to whether a slot was free that day.
 
 Re-run the checks any time:
 

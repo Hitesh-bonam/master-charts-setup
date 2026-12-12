@@ -234,7 +234,10 @@ class Panel:
         p = u["min_price"] if min_price is None else min_price
         mc = self.mcap_cr
         ok = (self.close >= p) & (self.turn_med_liq >= t)
-        ok &= (mc >= m) | mc.isna()          # unknown share count: judge on turnover alone
+        if u.get("unknown_mcap", "fail") == "fail":
+            ok &= mc >= m                     # no share count -> no market cap -> fails the floor (as BananaPatterns)
+        else:
+            ok &= (mc >= m) | mc.isna()      # unknown share count: judge on turnover alone
         return ok
 
     def drop(self, *keys: str) -> None:

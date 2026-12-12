@@ -146,8 +146,8 @@
 "mcap": null,
 "name": "Aarnav Fashions Limited",
 "sector": "",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 42238628,
+"ts": "2026-12-12"
 },
 "AARON": {
 "industry": "Specialty Industrial Machinery",
@@ -560,7 +560,12 @@
 "ts": "2026-12-12"
 },
 "ACLGATI": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 147075552,
+"ts": "2026-12-12"
 },
 "ACMERAIL": {
 "industry": "Railroads",
@@ -1642,8 +1647,8 @@
 "mcap": null,
 "name": "Amal Ltd",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 12362662,
+"ts": "2026-12-12"
 },
 "AMANTA": {
 "industry": "Drug Manufacturers - Specialty & Generic",
@@ -2295,8 +2300,8 @@
 "mcap": null,
 "name": "ASSET RECONSTRUC CO (I) L",
 "sector": "Financial Services",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 324897140,
+"ts": "2026-12-12"
 },
 "ARCL": {
 "industry": "Specialty Chemicals",
@@ -2347,7 +2352,7 @@
 "name": "ARHAM TECHNOLOGIES LTD",
 "sector": "Technology",
 "shares": null,
-"ts": "2026-12-11"
+"ts": "2026-12-12"
 },
 "ARIES": {
 "industry": "Agricultural Inputs",
@@ -2527,7 +2532,7 @@
 "name": "Artemis Medicare Services Limited",
 "sector": "",
 "shares": null,
-"ts": "2026-12-11"
+"ts": "2026-12-12"
 },
 "ARTNIRMAN": {
 "industry": "Real Estate - Development",
@@ -3054,8 +3059,8 @@
 "mcap": null,
 "name": "AUGMONT ENTERPRISES LTD",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 91373505,
+"ts": "2026-12-12"
 },
 "AURIONPRO": {
 "industry": "Software - Application",
@@ -4227,8 +4232,8 @@
 "mcap": null,
 "name": "Bharat Coking Coal Limited",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 4657000000,
+"ts": "2026-12-12"
 },
 "BHARATFIN6": {
 "tried": "2026-12-12"
@@ -4546,8 +4551,8 @@
 "mcap": null,
 "name": "Behari Lal Engineering Limited",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 42302482,
+"ts": "2026-12-12"
 },
 "BLFL": {
 "tried": "2026-12-12"
@@ -4957,8 +4962,8 @@
 "mcap": null,
 "name": "Bright Outdoor Media Limited",
 "sector": "Communication Services",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 21823166,
+"ts": "2026-12-12"
 },
 "BRISK": {
 "industry": "Information Technology Services",
@@ -6015,16 +6020,16 @@
 "mcap": null,
 "name": "Central Mine Planning & Design Institute Limited",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 714000000,
+"ts": "2026-12-12"
 },
 "CMRGREEN": {
 "industry": "Aluminum",
 "mcap": null,
 "name": "CMR Green Technologies Limited",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 219055489,
+"ts": "2026-12-12"
 },
 "CMRSL": {
 "industry": null,
@@ -6347,8 +6352,8 @@
 "mcap": null,
 "name": "CORONA Remedies Limited",
 "sector": "Healthcare",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 61160088,
+"ts": "2026-12-12"
 },
 "CORPNBANK": {
 "tried": "2026-12-12"
@@ -6433,8 +6438,8 @@
 "mcap": null,
 "name": "Captain Polyplast Limited",
 "sector": "Industrials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 60178790,
+"ts": "2026-12-12"
 },
 "CPML": {
 "industry": "Entertainment",
@@ -6795,8 +6800,8 @@
 "mcap": null,
 "name": "Dai-ichi Karkaria Limited",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 7451229,
+"ts": "2026-12-12"
 },
 "DALBHARAT": {
 "industry": "Building Materials",
@@ -7381,7 +7386,12 @@
 "ts": "2026-12-11"
 },
 "DHANI": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 619926586,
+"ts": "2026-12-12"
 },
 "DHANLAXMI": {
 "industry": "Farm Products",
@@ -7622,8 +7632,8 @@
 "mcap": null,
 "name": "DISA India Limited",
 "sector": "",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 1454205,
+"ts": "2026-12-12"
 },
 "DISHMANPHAR": {
 "tried": "2026-12-12"
@@ -8137,8 +8147,8 @@
 "mcap": null,
 "name": "Eco Recycling Limited",
 "sector": "Industrials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 19296750,
+"ts": "2026-12-12"
 },
 "ECOSMOBLTY": {
 "industry": "Rental & Leasing Services",
@@ -8348,8 +8358,8 @@
 "mcap": null,
 "name": "Elcid Investments Limited",
 "sector": "",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 200000,
+"ts": "2026-12-12"
 },
 "ELDEHSG": {
 "industry": "Real Estate Services",
@@ -9639,7 +9649,12 @@
 "ts": "2026-12-11"
 },
 "FSC": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 43883598,
+"ts": "2026-12-12"
 },
 "FSL": {
 "industry": "Information Technology Services",
@@ -9716,8 +9731,8 @@
 "mcap": null,
 "name": "GAJA ALT ASSET MGT LTD",
 "sector": "Financial Services",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 141010230,
+"ts": "2026-12-12"
 },
 "GAJANAND": {
 "tried": "2026-12-12"
@@ -11368,7 +11383,7 @@
 "name": "Gujarat Raffia Industries Limited",
 "sector": "",
 "shares": null,
-"ts": "2026-12-11"
+"ts": "2026-12-12"
 },
 "GUJSIDHCEM": {
 "tried": "2026-12-12"
@@ -11546,25 +11561,50 @@
 "tried": "2026-12-12"
 },
 "HAPPYFORGE": {
-"ts": "2026-12-11"
+"industry": "Metal Fabrication",
+"mcap": 175907241984,
+"name": "Happy Forgings Limited",
+"sector": "Industrials",
+"shares": 94421499,
+"ts": "2026-12-12"
 },
 "HARDWYN": {
-"ts": "2026-12-11"
+"industry": "Building Products & Equipment",
+"mcap": 6085779968,
+"name": "Hardwyn India Limited",
+"sector": "Industrials",
+"shares": 683795494,
+"ts": "2026-12-12"
 },
 "HARI": {
 "tried": "2026-12-12"
 },
 "HARIOMPIPE": {
-"ts": "2026-12-11"
+"industry": "Steel",
+"mcap": 9847598080,
+"name": "Hariom Pipe Industries Limited",
+"sector": "Basic Materials",
+"shares": 30967289,
+"ts": "2026-12-12"
 },
 "HARITASEAT": {
 "tried": "2026-12-12"
 },
 "HARRMALAYA": {
-"ts": "2026-12-11"
+"industry": "Farm Products",
+"mcap": 2666252288,
+"name": "Harrisons Malayalam Limited",
+"sector": "Consumer Defensive",
+"shares": 18455405,
+"ts": "2026-12-12"
 },
 "HARSHA": {
-"ts": "2026-12-11"
+"industry": "Tools & Accessories",
+"mcap": 39158071296,
+"name": "Harsha Engineers International Limited",
+"sector": "Industrials",
+"shares": 91044105,
+"ts": "2026-12-12"
 },
 "HARSHDEEP": {
 "industry": "Furnishings, Fixtures & Appliances",
@@ -11583,22 +11623,52 @@
 "ts": "2026-12-12"
 },
 "HATHWAY": {
-"ts": "2026-12-11"
+"industry": "Entertainment",
+"mcap": 16125650944,
+"name": "Hathway Cable and Datacom Limited",
+"sector": "Communication Services",
+"shares": 1770104500,
+"ts": "2026-12-12"
 },
 "HATSUN": {
-"ts": "2026-12-11"
+"industry": "Packaged Foods",
+"mcap": 249789923328,
+"name": "Hatsun Agro Product Limited",
+"sector": "Consumer Defensive",
+"shares": 222748268,
+"ts": "2026-12-12"
 },
 "HAVELLS": {
-"ts": "2026-12-11"
+"industry": "Electrical Equipment & Parts",
+"mcap": 690317819904,
+"name": "Havells India Limited",
+"sector": "Industrials",
+"shares": 627561652,
+"ts": "2026-12-12"
 },
 "HAVISHA": {
-"ts": "2026-12-11"
+"industry": "Lodging",
+"mcap": 382210656,
+"name": "Sri Havisha Hospitality and Infrastructure Limited",
+"sector": "Consumer Cyclical",
+"shares": 303341789,
+"ts": "2026-12-12"
 },
 "HAWKINCOOK": {
-"ts": "2026-12-11"
+"industry": "Furnishings, Fixtures & Appliances",
+"mcap": 44153253888,
+"name": "Hawkins Cookers Limited",
+"sector": "Consumer Cyclical",
+"shares": 5287815,
+"ts": "2026-12-12"
 },
 "HAZOOR": {
-"ts": "2026-12-11"
+"industry": "Real Estate - Development",
+"mcap": 4048816640,
+"name": "Hazoor Multi Projects Limited",
+"sector": "Real Estate",
+"shares": 288172000,
+"ts": "2026-12-12"
 },
 "HBESD": {
 "industry": "Lodging",
@@ -12365,8 +12435,8 @@
 "mcap": null,
 "name": "HY-TECH ENGINEERS LIMITED",
 "sector": "Industrials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 94852594,
+"ts": "2026-12-12"
 },
 "HTMEDIA": {
 "industry": "Publishing",
@@ -12572,7 +12642,12 @@
 "ts": "2026-12-11"
 },
 "IEL": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 210483503,
+"ts": "2026-12-12"
 },
 "IEML": {
 "industry": null,
@@ -12710,8 +12785,8 @@
 "mcap": null,
 "name": "IIRM Holdings India Limited",
 "sector": "Financial Services",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 71264016,
+"ts": "2026-12-12"
 },
 "IITL": {
 "industry": "Credit Services",
@@ -13180,8 +13255,8 @@
 "mcap": null,
 "name": "Indian Toners & Developers Limited",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 51958660,
+"ts": "2026-12-12"
 },
 "INDUSINDBK": {
 "industry": "Banks - Regional",
@@ -13432,11 +13507,11 @@
 },
 "INTEGRIS": {
 "industry": "Medical Devices",
-"mcap": null,
+"mcap": 61031919616,
 "name": "Integris Medtech Limited",
 "sector": "Healthcare",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 121023038,
+"ts": "2026-12-12"
 },
 "INTEGRITY": {
 "tried": "2026-12-12"
@@ -13450,7 +13525,12 @@
 "ts": "2026-12-11"
 },
 "INTELSOFT": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 10560000,
+"ts": "2026-12-12"
 },
 "INTENTECH": {
 "industry": "Software - Infrastructure",
@@ -13773,8 +13853,8 @@
 "mcap": null,
 "name": "ITL Industries Limited",
 "sector": "Industrials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 3204300,
+"ts": "2026-12-12"
 },
 "ITTL": {
 "tried": "2026-12-12"
@@ -13810,7 +13890,12 @@
 "tried": "2026-12-12"
 },
 "IWEL": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 12047600,
+"ts": "2026-12-12"
 },
 "IWP": {
 "industry": "Lumber & Wood Production",
@@ -14970,8 +15055,8 @@
 "mcap": null,
 "name": "KARAMTARA ENGINEERING L",
 "sector": "Technology",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 321822799,
+"ts": "2026-12-12"
 },
 "KARBON": {
 "industry": "Metal Fabrication",
@@ -15310,8 +15395,8 @@
 "mcap": null,
 "name": "Khazanchi Jewellers Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 24746900,
+"ts": "2026-12-12"
 },
 "KHERIAAUTO": {
 "tried": "2026-12-12"
@@ -15393,8 +15478,8 @@
 "mcap": null,
 "name": "Kiran Vyapar Limited",
 "sector": "Financial Services",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 27284211,
+"ts": "2026-12-12"
 },
 "KIRIINDUS": {
 "industry": "Specialty Chemicals",
@@ -15524,8 +15609,8 @@
 "mcap": null,
 "name": "Kilburn Engineering Limited",
 "sector": "Industrials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 56000358,
+"ts": "2026-12-12"
 },
 "KLL": {
 "industry": null,
@@ -16152,8 +16237,8 @@
 "mcap": null,
 "name": "The Lakshmi Mills Company Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 695550,
+"ts": "2026-12-12"
 },
 "LAKSHMIOVER": {
 "tried": "2026-12-12"
@@ -16590,7 +16675,12 @@
 "ts": "2026-12-11"
 },
 "LLOYDSENPP": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 2531573423,
+"ts": "2026-12-12"
 },
 "LLOYDSENT": {
 "industry": "Steel",
@@ -17286,7 +17376,12 @@
 "ts": "2026-12-11"
 },
 "MANGCHEFER": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 118515150,
+"ts": "2026-12-12"
 },
 "MANGIND": {
 "industry": "Credit Services",
@@ -17309,8 +17404,8 @@
 "mcap": null,
 "name": "MANIKA PLASTECH LIMITED",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 116511627,
+"ts": "2026-12-12"
 },
 "MANILAM": {
 "tried": "2026-12-12"
@@ -17715,8 +17810,8 @@
 "mcap": null,
 "name": "Mac Charles (India) Limited",
 "sector": "Industrials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 13101052,
+"ts": "2026-12-12"
 },
 "MCFL": {
 "industry": "Farm Products",
@@ -18292,8 +18387,8 @@
 "mcap": null,
 "name": "Mitsu Chem Plast Limited",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 13577956,
+"ts": "2026-12-12"
 },
 "MITTAL": {
 "industry": "Textile Manufacturing",
@@ -18752,8 +18847,8 @@
 "mcap": null,
 "name": "MANIPAL PAYMENT & IDE S L",
 "sector": "Technology",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 231804528,
+"ts": "2026-12-12"
 },
 "MPKSTEELS": {
 "industry": "Steel",
@@ -19098,8 +19193,8 @@
 "mcap": null,
 "name": "Mysore Petro Chemicals Limited",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 6583488,
+"ts": "2026-12-12"
 },
 "MYSTICELE": {
 "industry": "Electronics & Computer Distribution",
@@ -19448,8 +19543,8 @@
 "mcap": null,
 "name": "Neelamalai Agro Industries Limited",
 "sector": "Consumer Defensive",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 622062,
+"ts": "2026-12-12"
 },
 "NECCLTD": {
 "industry": "Trucking",
@@ -21322,7 +21417,12 @@
 "ts": "2026-12-11"
 },
 "PEL": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 236617310,
+"ts": "2026-12-12"
 },
 "PELATRO": {
 "tried": "2026-12-12"
@@ -21351,6 +21451,14 @@
 "shares": 7710000,
 "ts": "2026-12-12"
 },
+"PERFECT": {
+"industry": null,
+"mcap": 505627968,
+"name": "Perfect Infraengineers Limited",
+"sector": null,
+"shares": 11063778,
+"ts": "2026-12-12"
+},
 "PERMAGN": {
 "industry": "Electrical Equipment & Parts",
 "mcap": 10619089920,
@@ -21364,8 +21472,8 @@
 "mcap": null,
 "name": "PURPLE STYLE LABS LIMITED",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 80061086,
+"ts": "2026-12-12"
 },
 "PERSISTENT": {
 "industry": "Information Technology Services",
@@ -21827,8 +21935,8 @@
 "mcap": null,
 "name": "Polyspin Exports Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 10000000,
+"ts": "2026-12-12"
 },
 "PONNIERODE": {
 "industry": "Confectioners",
@@ -22029,8 +22137,8 @@
 "mcap": null,
 "name": "PRANAV CONSTRUCTIONS LTD",
 "sector": "Real Estate",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 112622782,
+"ts": "2026-12-12"
 },
 "PRANIK": {
 "tried": "2026-12-12"
@@ -22123,8 +22231,8 @@
 "mcap": null,
 "name": "Premco Global Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 3304800,
+"ts": "2026-12-12"
 },
 "PREMEXPLN": {
 "industry": "Specialty Chemicals",
@@ -22949,7 +23057,12 @@
 "ts": "2026-12-11"
 },
 "RAJPUTANA": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 3080000,
+"ts": "2026-12-12"
 },
 "RAJRATAN": {
 "industry": "Steel",
@@ -23044,8 +23157,8 @@
 "mcap": null,
 "name": "Advit Jewels Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 45810000,
+"ts": "2026-12-12"
 },
 "RAMCOCEM": {
 "industry": "Building Materials",
@@ -23524,8 +23637,8 @@
 "mcap": null,
 "name": "RENTOMOJO LIMITED",
 "sector": "Industrials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 104115791,
+"ts": "2026-12-12"
 },
 "RENUKA": {
 "industry": "Confectioners",
@@ -23960,7 +24073,12 @@
 "ts": "2026-12-11"
 },
 "ROLTA": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 166737739,
+"ts": "2026-12-12"
 },
 "ROOPA": {
 "industry": "Metal Fabrication",
@@ -24618,8 +24736,8 @@
 "mcap": null,
 "name": "Sambandam Spinning Mills Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 4264600,
+"ts": "2026-12-12"
 },
 "SAMBHAAV": {
 "industry": "Publishing",
@@ -25083,8 +25201,8 @@
 "mcap": null,
 "name": "Scan Steels Limited",
 "sector": "Basic Materials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 62890773,
+"ts": "2026-12-12"
 },
 "SCDL": {
 "industry": "Engineering & Construction",
@@ -26556,7 +26674,7 @@
 "name": "Singer India Limited",
 "sector": "",
 "shares": null,
-"ts": "2026-12-11"
+"ts": "2026-12-12"
 },
 "SINGLON": {
 "tried": "2026-12-12"
@@ -26656,7 +26774,12 @@
 "ts": "2026-12-11"
 },
 "SKCIL": {
-"ts": "2026-12-11"
+"industry": "Building Materials",
+"mcap": null,
+"name": "Shri Keshav Cements and Infra Limited",
+"sector": "Basic Materials",
+"shares": 17512752,
+"ts": "2026-12-12"
 },
 "SKFINDIA": {
 "industry": "Tools & Accessories",
@@ -27377,8 +27500,8 @@
 "mcap": null,
 "name": "Sri KPR Industries Limited",
 "sector": "Industrials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 20145695,
+"ts": "2026-12-12"
 },
 "SRIPIPES": {
 "tried": "2026-12-12"
@@ -27646,8 +27769,8 @@
 "mcap": null,
 "name": "STEAMHOUSE INDIA LIMITED",
 "sector": "Utilities",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 276406311,
+"ts": "2026-12-12"
 },
 "STEELCAS": {
 "industry": "Steel",
@@ -28065,8 +28188,8 @@
 "mcap": null,
 "name": "Sunrakshakk Industries India Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 31006751,
+"ts": "2026-12-12"
 },
 "SUNREST": {
 "industry": null,
@@ -28298,8 +28421,8 @@
 "mcap": null,
 "name": "Suryalata Spinning Mills Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 4267000,
+"ts": "2026-12-12"
 },
 "SURYALAXMI": {
 "industry": "Textile Manufacturing",
@@ -28785,8 +28908,8 @@
 "mcap": null,
 "name": "Taneja Aerospace and Aviation Limited",
 "sector": "Industrials",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 25500536,
+"ts": "2026-12-12"
 },
 "TANFACIND": {
 "industry": "Specialty Chemicals",
@@ -29009,8 +29132,8 @@
 "mcap": null,
 "name": "TCC Concept Limited",
 "sector": "",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 237640305,
+"ts": "2026-12-12"
 },
 "TCI": {
 "industry": "Integrated Freight & Logistics",
@@ -29227,8 +29350,8 @@
 "mcap": null,
 "name": "TEMPSENS INST (INDIA) LTD",
 "sector": "Technology",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 83832691,
+"ts": "2026-12-12"
 },
 "TENNIND": {
 "industry": "Auto Parts",
@@ -29458,12 +29581,12 @@
 "ts": "2026-12-11"
 },
 "TIERAMET": {
-"industry": "",
-"mcap": null,
+"industry": "Copper",
+"mcap": 9556532224,
 "name": "Tieramet Limited",
-"sector": "",
-"shares": null,
-"ts": "2026-12-11"
+"sector": "Basic Materials",
+"shares": 33496434,
+"ts": "2026-12-12"
 },
 "TIGERLOGS": {
 "industry": "Integrated Freight & Logistics",
@@ -29550,8 +29673,8 @@
 "mcap": null,
 "name": "Timex Group India Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 100950000,
+"ts": "2026-12-12"
 },
 "TIMKEN": {
 "industry": "Tools & Accessories",
@@ -29677,12 +29800,12 @@
 "ts": "2026-12-11"
 },
 "TMCINDIA": {
-"industry": "",
-"mcap": null,
+"industry": "Electrical Equipment & Parts",
+"mcap": 61159792640,
 "name": "TMC Transformers (India) Limited",
-"sector": "",
-"shares": null,
-"ts": "2026-12-11"
+"sector": "Industrials",
+"shares": 79428307,
+"ts": "2026-12-12"
 },
 "TMCV": {
 "industry": "Auto Manufacturers",
@@ -29906,7 +30029,7 @@
 "name": "Travelstack Tech Limited",
 "sector": "Consumer Cyclical",
 "shares": null,
-"ts": "2026-12-11"
+"ts": "2026-12-12"
 },
 "TRAVELS": {
 "industry": "Travel Services",
@@ -30167,8 +30290,8 @@
 "mcap": null,
 "name": "Turtlemint Fintech Solutions Limited",
 "sector": "Financial Services",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 294478906,
+"ts": "2026-12-12"
 },
 "TUTIALKA": {
 "industry": "Agricultural Inputs",
@@ -30281,15 +30404,20 @@
 "ts": "2026-12-11"
 },
 "UDAICEMENT": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 560537984,
+"ts": "2026-12-12"
 },
 "UDAYJEW": {
 "industry": "Luxury Goods",
 "mcap": null,
 "name": "Uday Jewellery Industries Limited",
 "sector": "Consumer Cyclical",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 34052925,
+"ts": "2026-12-12"
 },
 "UDS": {
 "industry": "Specialty Business Services",
@@ -31099,16 +31227,16 @@
 "mcap": null,
 "name": "Veefin Solutions Limited",
 "sector": "Technology",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 25533100,
+"ts": "2026-12-12"
 },
 "VEEGALAND": {
 "industry": "Real Estate - Diversified",
 "mcap": null,
 "name": "VEEGALAND DEVELOPERS LTD",
 "sector": "Real Estate",
-"shares": null,
-"ts": "2026-12-11"
+"shares": 48750000,
+"ts": "2026-12-12"
 },
 "VEEKAYEM": {
 "industry": null,
@@ -31597,7 +31725,12 @@
 "tried": "2026-12-12"
 },
 "VISESHINFO": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 3774436655,
+"ts": "2026-12-12"
 },
 "VISHAL": {
 "industry": "Textile Manufacturing",
@@ -31747,7 +31880,12 @@
 "ts": "2026-12-12"
 },
 "VKJINFRA": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 237996934,
+"ts": "2026-12-12"
 },
 "VLEGOV": {
 "industry": "Information Technology Services",
@@ -32371,7 +32509,12 @@
 "ts": "2026-12-12"
 },
 "WORL": {
-"tried": "2026-12-12"
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 32724000,
+"ts": "2026-12-12"
 },
 "WORTH": {
 "industry": "Capital Markets",
@@ -32740,7 +32883,7 @@
 "name": "Zodiac Energy Limited",
 "sector": "",
 "shares": null,
-"ts": "2026-12-11"
+"ts": "2026-12-12"
 },
 "ZODIACLOTH": {
 "industry": "Apparel Manufacturing",

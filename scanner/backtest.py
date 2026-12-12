@@ -237,7 +237,7 @@ def _exit_of(t: dict, opt: dict, cfg: dict):
             if opt.get("line_exit", "next_open") == "close":
                 cands.append((x[0], x[1], "line", 2))
             else:
-                cands.append((x[2], x[3], "line", 2))
+                cands.append((x[2], x[3], "line", -1))   # a sale at the open fills before any intraday stop
     if opt.get("be_pct") is not None:
         i = bt["breakeven_pct"].index(opt["be_pct"])
         if P["B"][i]:

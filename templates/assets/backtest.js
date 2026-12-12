@@ -22,7 +22,7 @@
       const x = k >= 0 ? r[8][k] : null;
       if (x) {
         if (o.line_exit === "close") c.push({ off: x[0], px: x[1], why: "line", pri: 2 });
-        else c.push({ off: x[2], px: x[3], why: "line", pri: 2 });
+        else c.push({ off: x[2], px: x[3], why: "line", pri: -1 });   // a sale at the open fills before any intraday stop
       }
     }
     if (o.be_pct !== null && o.be_pct !== undefined && o.be_pct !== "") {
