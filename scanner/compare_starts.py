@@ -5,7 +5,7 @@
     python -m scanner.compare_starts '{"peak_lookback": 2}'   # try bases.* overrides
 
 A base's age on their pages is sessions / 5 (e.g. 4.2 wk = 21 sessions), so the same age with the same
-breakout day and pivot means the same start day. Ages shown in years (2 decimals) count within 0.6 wk.
+breakout day and pivot means the same start day. Ages shown in years (sessions / 261, 2 decimals) count within 0.6 wk.
 """
 from __future__ import annotations
 

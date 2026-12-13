@@ -209,9 +209,9 @@ Checked in Dec 2026 against numbers copied from BananaPatterns' own pages (files
 
 | what | match |
 |---|---|
-| Their bases (last 12 months + forming) that we also find — all four sets, 736 bases | 92% (676) |
-| …found **and starting on exactly the same day** (tuning / hold-out / set 3 / set 4) | 82.5% overall: 81% / 92% / 77% / 83% of all their bases |
-| Bases we show that they don't (same 736) | 277 — the price of the shakeout allowance (1.4× the stock's average daily range, on intraday lows) that reproduces their inner bases |
+| Their bases (last 12 months + forming) that we also find — all four sets, 736 bases | 92% (677) |
+| …found **and starting on exactly the same day** (tuning / hold-out / set 3 / set 4) | 82.9% overall: 80% / 92% / 78% / 85% of all their bases |
+| Bases we show that they don't (same 736) | 246 — the price of the shakeout allowance (0.9× the stock's average daily range, at most 6%) that reproduces their inner bases |
 | Pivot price exactly the same, on matched bases | 98–99% |
 | Base depth exactly the same | 96% |
 | Tightening / dry-up / up-down volume to the hundredth | 89% / 86% / 88% |

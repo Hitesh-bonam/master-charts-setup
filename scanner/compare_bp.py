@@ -26,7 +26,7 @@ ROWS = {"Pivot": "pivot", "Breakout date": "bo", "Base age": "wk", "Base max dep
 def _num(x: str):
     x = x.replace("₹", "").replace(",", "").replace("×", "").replace("%", "").strip()
     if x.endswith("yr"):
-        return round(float(x[:-2]) * 52, 1)
+        return round(float(x[:-2]) * 261 / 5, 1)   # their years are sessions / 261
     if x.endswith("wk"):
         return float(x[:-2])
     try:

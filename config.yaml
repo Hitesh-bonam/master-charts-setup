@@ -67,8 +67,10 @@ bases:
   confirm_skip_pct: 2.0        # (confirm_skip_mode: pct — the old rule: at least this % above the pivot)
   inner_needs_higher_low: true  # an inner base's lows must stay above the low its outer base made before it
   higher_low_tolerance_pct: 5  # (flat allowance; used only when higher_low_atr_mult is 0)
-  higher_low_atr_mult: 1.4     # ...the shakeout allowance is 1.4 x the stock's 14-day average daily range % (best on all four reference sets)
-  higher_low_basis: low        # measure that low on intraday lows (low) or closes (close)
+  higher_low_atr_mult: 0.9     # ...the shakeout allowance is 0.9 x the stock's 14-day average daily range %...
+  higher_low_atr_max_pct: 6    # ...but never more than 6%
+  higher_low_basis: close      # the inner base's low is its lowest close...
+  higher_low_parent_basis: low # ...held to the outer base's lowest intraday low before it (best on all four reference sets)
   peak_lookback: 2             # a pivot close must top the close before it
   # how the base measures are computed (matched to BananaPatterns' numbers)
   range_basis: tr_abs          # tightening = average true range (in rupees) 2nd half / 1st half

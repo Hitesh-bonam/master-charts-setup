@@ -139,6 +139,7 @@ class Engine:
         self.higher_low = bool(bcfg.get("inner_needs_higher_low", True))
         self.hl_tol = 1 - float(bcfg.get("higher_low_tolerance_pct", 0)) / 100
         self.hl_basis = str(bcfg.get("higher_low_basis", "low"))
+        self.cfg_b = bcfg
         self.peak_n = int(bcfg.get("peak_lookback", 2))
         self.trace = None                                   # set to {} to record every base's life
         self.lid_high = str(bcfg.get("lid_mode", "close")) == "high"
@@ -244,6 +245,9 @@ class Engine:
         h = self.h.tolist()
         ms = self.min_sess
         rq = self.rq_close_min if self.hl_basis == "close" else self.rq_low
+        # the outer base's low the inner one is held to (default: measured the same way)
+        pb = str(self.cfg_b.get("higher_low_parent_basis", self.hl_basis))
+        rqp = self.rq_close_min if pb == "close" else self.rq_low
         st_s: list[int] = []
         st_p: list[float] = []
         st_pl: list[float] = []      # parent's low before this base began (-inf for the bottom base)
@@ -418,7 +422,7 @@ class Engine:
                         for j in range(len(st_p) - 1, -1, -1):
                             if st_pl[j] != math.inf and ok(j, t - 1):
                                 ps = max(st_s[j] + 1, 0)
-                                kpl = rq.q(ps, ks - 1) if ks - 1 >= ps else math.inf
+                                kpl = rqp.q(ps, ks - 1) if ks - 1 >= ps else math.inf
                                 break
                     if self.restart_young and t - ks < self.restart_young and (
                             self.restart_mode == "all" or keep in pokes):
@@ -436,7 +440,7 @@ class Engine:
                     for j in range(len(st_p) - 1, -1, -1):
                         if st_pl[j] != math.inf and ok(j, t - 1):
                             ps = st_s[j]
-                            pl = rq.q(max(ps + 1, 0), t - 1) if t - 1 >= max(ps + 1, 0) else math.inf
+                            pl = rqp.q(max(ps + 1, 0), t - 1) if t - 1 >= max(ps + 1, 0) else math.inf
                             break
                 st_s.append(t)
                 st_p.append(ct)
