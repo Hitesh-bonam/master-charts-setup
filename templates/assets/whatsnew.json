@@ -1,0 +1,32 @@
+[
+ {
+  "d": "2026-12-13",
+  "t": "Weekly and monthly breakouts",
+  "s": "The Breakouts list on Home now has D / W / M: the same base rules run on weekly and monthly candles, with counts in the day's summary."
+ },
+ {
+  "d": "2026-12-13",
+  "t": "Leaders and laggards: Map and Custom",
+  "s": "See industries, sectors and sector indices as a heat map by 1D, 1W, 1M or 3M, or pick your own up/down pattern across the four periods."
+ },
+ {
+  "d": "2026-12-13",
+  "t": "Company announcements",
+  "s": "Filings that matter on Home, sorted into categories, with a small chart beside each; each stock page lists its filings and marks them on the chart."
+ },
+ {
+  "d": "2026-12-13",
+  "t": "New stock page",
+  "s": "Base characteristics, Stock measures and Peers tabs; daily, weekly and monthly candles; zoom buttons, full screen, RS line, notes and walk-the-list."
+ },
+ {
+  "d": "2026-12-13",
+  "t": "Home dashboard",
+  "s": "Market summary, 8 index cards including Sensex, Microcap 250 and India VIX, breadth cards, leaders and laggards, and today's breakouts by screen."
+ },
+ {
+  "d": "2026-12-13",
+  "t": "Base rules closer to BananaPatterns",
+  "s": "The shakeout allowance for inner bases now follows each stock's daily range; 83% of their base starts match to the day."
+ }
+]

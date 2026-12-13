@@ -1205,6 +1205,31 @@
   };
   const annLine = (x) => `<div class="an-line"><b>${esc(x.subj || x.cat)}</b> ${esc(x.desc || "")} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">filing ↗</a>` : ""} <span class="muted tiny">· ${esc(annWhen(x.t).join(" "))}</span></div>`;
 
+  // small 3-month line of closes, drawn when it scrolls into view
+  function sparkDraw(cv, d) {
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    cv.width = W * dpr; cv.height = H * dpr;
+    const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const c = d.c.slice(-63).filter((x) => x !== null);
+    if (c.length < 2) return;
+    const lo = Math.min(...c), hi = Math.max(...c), up = c[c.length - 1] >= c[0];
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue(up ? "--up" : "--down").trim(); ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    c.forEach((v, i) => { const x = i / (c.length - 1) * (W - 2) + 1, y = H - 2 - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * (H - 4); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+  let sio = null;
+  function sparks(root) {
+    if (sio) sio.disconnect();
+    sio = new IntersectionObserver((ents) => ents.forEach((en) => {
+      if (!en.isIntersecting) return;
+      sio.unobserve(en.target);
+      chartOf(en.target.dataset.spark).then((d) => sparkDraw(en.target, d)).catch(() => {});
+    }), { rootMargin: "200px" });
+    $$("canvas[data-spark]", root).forEach((c) => sio.observe(c));
+  }
+
   // ------------------------------------------------------------------ HOME
   const HOME_IDX = [["^NSEI", "Nifty 50"], ["^BSESN", "BSE Sensex"], ["NIFTYMIDCAP150.NS", "Nifty Midcap 150"], ["NIFTYSMLCAP250.NS", "Nifty Smallcap 250"],
     ["NIFTY_MICROCAP250.NS", "Nifty Microcap 250"], ["^CRSLDX", "Nifty 500"], ["^NSEBANK", "Nifty Bank"], ["^INDIAVIX", "India VIX"]];
@@ -1235,7 +1260,9 @@
   async function homePage(q) {
     if (!S.market) S.market = await getJSON("data/market.json");
     if (!S.breadth) S.breadth = await getJSON("data/breadth.json");
-    const M = S.market, B = S.breadth, asof = S.R.asof, cal = S.R.cal;
+    if (!S.tf) { try { S.tf = await getJSON("data/tf_breakouts.json"); } catch (e) { S.tf = { W: [], M: [] }; } }
+    const M = S.market, B = S.breadth, asof = S.R.asof, cal = S.R.cal, TF = S.tf;
+    const tfToday = (k) => (TF[k] || []).filter((x) => x.today && S.bySym[x.s]);
     const ser = (k) => B.series[k] || [];
     const last = (k, back = 0) => { const a = ser(k); return a[a.length - 1 - back]; };
     const nU = last("n") || 0, upP = last("up") || 0, dnP = last("down") || 0;
@@ -1254,7 +1281,7 @@
         <div><span class="lbl">Market</span><b>Closed · ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }))}</b><span class="muted tiny">${nU.toLocaleString()} liquid stocks</span></div>
         <div><span class="lbl">${mood[0]}</span><b class="${mood[1]}">${n2(upP, 0)}%</b><span class="muted tiny">of stocks up</span></div>
         <div><span class="lbl">Industries up</span><b>${indUp}</b><span class="muted tiny">of ${inds.length}</span></div>
-        <div><a href="#breakouts" class="lbl">Breakouts</a><b>${bo1.length}</b><span class="muted tiny">on ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} · ${bo5.length} in 5 sessions · ${bo21.length} in 21</span></div>
+        <div><a href="#breakouts" class="lbl">Breakouts</a><b>${bo1.length}</b><span class="muted tiny">on ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} · ${tfToday("W").length} weekly · ${tfToday("M").length} monthly</span></div>
         <div><a href="#filings" class="lbl">Filings that matter</a><b id="h-fn">—</b><span class="muted tiny" id="h-fs">company announcements</span></div>
       </section>
 
@@ -1284,14 +1311,17 @@
             <canvas class="h-mb"></canvas></div>`; }).join("")}</div>
 
       <div class="h-head"><h2>Leaders and laggards <span class="muted tiny" style="font-weight:400">click a column to sort · a group to see its stocks</span></h2>
-        <div class="row"><div class="seg" id="h-lf">${[["lead", "Leading"], ["lag", "Lagging"], ["all", "All"], ["green", "Green in all four"], ["red", "Red in all four"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_lf", "lead") ? "on" : ""}">${t}</button>`).join("")}</div>
+        <div class="row"><div class="seg" id="h-lv">${[["table", "Table"], ["map", "Map"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_lv", "table") ? "on" : ""}">${t}</button>`).join("")}</div>
+        <div class="seg" id="h-lf">${[["lead", "Leading"], ["lag", "Lagging"], ["all", "All"], ["green", "Green in all four"], ["red", "Red in all four"], ["custom", "Custom"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_lf", "lead") ? "on" : ""}">${t}</button>`).join("")}</div>
         <label class="tiny">Groups with at least <select id="h-min">${[1, 3, 5, 10, 20].map((v) => `<option value="${v}" ${v === store.get("home_min", 3) ? "selected" : ""}>${v === 1 ? "no minimum" : v + " stocks"}</option>`).join("")}</select></label></div></div>
+      <div id="h-cust"></div>
       <div class="h-ll"><div id="h-g1"></div><div id="h-g2"></div><div id="h-g3"></div></div>
       <p class="muted tiny">Read across a row: green all the way means the group has led for three months; green only under 1D means the move is new.</p>
       <div id="h-members"></div>
 
       <div class="h-head" id="breakouts"><h2>Breakouts <span class="muted tiny" style="font-weight:400">first close above a base's pivot · liquid stocks</span></h2>
-        <div class="row"><div class="seg" id="h-bp">${[[1, "Today"], [5, "This week"], [21, "This month"]].map(([v, t]) => `<button data-v="${v}" class="${v === store.get("home_bp", 1) ? "on" : ""}">${t}</button>`).join("")}</div>
+        <div class="row"><div class="seg" id="h-btf" title="Daily, weekly or monthly chart">${[["D", "D"], ["W", "W"], ["M", "M"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_btf", "D") ? "on" : ""}">${t}</button>`).join("")}</div>
+        <div class="seg" id="h-bp">${[[1, "Today"], [5, "This week"], [21, "This month"]].map(([v, t]) => `<button data-v="${v}" class="${v === store.get("home_bp", 1) ? "on" : ""}">${t}</button>`).join("")}</div>
         <div class="seg" id="h-bg">${[["screen", "By screen"], ["ind", "By industry"], ["mcap", "By market cap"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_bg", "screen") ? "on" : ""}">${t}</button>`).join("")}</div></div></div>
       <div id="h-bo"></div>
 
@@ -1334,12 +1364,25 @@
       const four = (g) => [g.chg ?? g.r1d, g.r1w, g.r1m, g.r3m];
       if (lf === "green") rows = rows.filter((g) => four(g).every((v) => v > 0));
       if (lf === "red") rows = rows.filter((g) => four(g).every((v) => v < 0));
+      if (lf === "custom") { const cu = store.get("home_cust", ["any", "any", "any", "any"]); rows = rows.filter((g) => four(g).every((v, i) => cu[i] === "any" || (cu[i] === "up" ? v > 0 : v < 0))); }
       const key = (g) => g.chg ?? g.r1d ?? 0;
       rows = rows.slice().sort((a, b) => key(b) - key(a));
       if (lf === "lag") rows.reverse();
       return rows;
     };
+    const lv = store.get("home_lv", "table"), mapBy = store.get("home_mapby", "d1");
+    const grpMap = (el, title, rows, isIdx) => {
+      const all = pick(rows);
+      const val = (g) => ({ d1: g.chg ?? g.r1d, w1: g.r1w, m1: g.r1m, m3: g.r3m }[mapBy]);
+      const mx = Math.max(1, ...all.map((g) => Math.abs(val(g) || 0)));
+      el.innerHTML = `<div class="card h-gt"><div class="row" style="justify-content:space-between;padding:10px 12px 6px"><b>${esc(title)} <span class="muted">${all.length}</span></b>
+        <div class="seg h-mapby">${[["d1", "1D"], ["w1", "1W"], ["m1", "1M"], ["m3", "3M"]].map(([k, t]) => `<button data-k="${k}" class="${k === mapBy ? "on" : ""}">${t}</button>`).join("")}</div></div>
+        <div class="h-map">${all.map((g) => { const v = val(g); const a = Math.min(0.85, 0.12 + Math.abs(v || 0) / mx * 0.73);
+          return `<a href="javascript:void 0" ${isIdx ? "" : `data-hg="${esc(g.g)}" data-hk="${esc(title)}"`} class="h-tile" style="flex-grow:${isIdx ? 1 : Math.max(1, Math.sqrt(g.n || 1))};background:color-mix(in srgb, var(${v >= 0 ? "--up" : "--down"}) ${Math.round(a * 100)}%, var(--card))" data-tip="${esc(`${g.g}: ${pct(v)} · RS ${g.rs ?? "—"}${g.n ? " · " + g.n + " stocks" : ""}`)}"><b>${esc(g.g)}</b><span>${pct(v)}</span></a>`; }).join("")}</div></div>`;
+      $$(".h-mapby button", el).forEach((b) => (b.onclick = () => { store.set("home_mapby", b.dataset.k); homePage(q); }));
+    };
     const grpTable = (el, title, rows, isIdx) => {
+      if (lv === "map") return grpMap(el, title, rows, isIdx);
       const all = pick(rows), showAll = el._all;
       const shown = showAll || lf === "all" ? all : all.slice(0, 8);
       const total = rows.filter((g) => (g.n || 99) >= minN);
@@ -1363,6 +1406,13 @@
     grpTable($("#h-g2"), "Sectors", M.sectors || [], false);
     grpTable($("#h-g3"), "Sector indices", secIdx, true);
     $$("#h-lf button").forEach((b) => (b.onclick = () => { store.set("home_lf", b.dataset.k); homePage(q); }));
+    $$("#h-lv button").forEach((b) => (b.onclick = () => { store.set("home_lv", b.dataset.k); homePage(q); }));
+    if (lf === "custom") {
+      const cu = store.get("home_cust", ["any", "any", "any", "any"]);
+      $("#h-cust").innerHTML = `<div class="card editor row" style="gap:14px;margin-bottom:10px"><b>Custom:</b>${["1D", "1 week", "1 month", "3 months"].map((t, i) => `<label class="tiny">${t} <select data-i="${i}">${[["any", "any"], ["up", "up"], ["down", "down"]].map(([v, tt]) => `<option value="${v}" ${cu[i] === v ? "selected" : ""}>${tt}</option>`).join("")}</select></label>`).join("")}
+        <span class="muted tiny">Show the groups that moved this way in every period you pick.</span></div>`;
+      $$("#h-cust select").forEach((s) => (s.onchange = () => { const c = store.get("home_cust", ["any", "any", "any", "any"]); c[+s.dataset.i] = s.value; store.set("home_cust", c); homePage(q); }));
+    }
     $("#h-min").onchange = (e) => { store.set("home_min", +e.target.value); homePage(q); };
     $(".h-ll").onclick = (e) => {
       const a = e.target.closest("[data-hg]"); if (!a) return;
@@ -1376,8 +1426,11 @@
     };
 
     // breakouts
-    const bp = store.get("home_bp", 1), bg = store.get("home_bg", "screen");
-    const list = bp === 1 ? bo1 : bp === 5 ? bo5 : bo21;
+    const bp = store.get("home_bp", 1), bg = store.get("home_bg", "screen"), btf = store.get("home_btf", "D");
+    const tfList = (k) => (TF[k] || []).filter((x) => S.bySym[x.s] && (bp === 1 ? x.today : true)).map((x) => ({
+      r: S.bySym[x.s], e: { pivot: x.pivot, ext: x.ext, bo: asof, types: [], M: { baseWk: k === "W" ? x.bars : x.bars * 4.35 }, tf: k, bars: x.bars } }));
+    const list = btf === "D" ? (bp === 1 ? bo1 : bp === 5 ? bo5 : bo21) : tfList(btf);
+    $("#h-bp").style.display = btf === "D" ? "" : "none";
     const groupOf = (x) => {
       if (bg === "ind") return x.r.ind || "Other";
       if (bg === "mcap") { const m = x.r.SM.mcap || 0; return m >= 20000 ? "Large cap (₹20,000 cr+)" : m >= 5000 ? "Mid cap (₹5,000–20,000 cr)" : m >= 1000 ? "Small cap (₹1,000–5,000 cr)" : "Micro cap (under ₹1,000 cr)"; }
@@ -1393,10 +1446,11 @@
       <div class="h-bos">${grp[k].sort((a, b) => (b.r.SM.rs || 0) - (a.r.SM.rs || 0)).map(({ r, e }) => `<a class="card h-bk" href="#/stock/${encodeURIComponent(r.s)}">
         <div class="row" style="justify-content:space-between"><b>${esc(r.s)}</b><span><b>${n2(r.c)}</b> <span class="${cls(r.chg)}">${pct(r.chg, 2)}</span></span></div>
         <div class="muted tiny nm">${esc(r.n)}</div><canvas data-chart="${esc(r.s)}" data-pv="${e.pivot}"></canvas>
-        <div class="tiny h-bm"><span>pivot ${n2(e.pivot)}</span><span>${Math.round(e.M.baseWk)}-week base</span><span class="${cls(e.ext)}">${Math.abs(e.ext) < 0.5 ? "at its pivot" : pct(e.ext, 0) + " vs pivot"}</span><span>RS ${r.SM.rs ?? "—"}</span>${bp > 1 ? `<span class="muted">${esc(e.bo.slice(5))}</span>` : ""}</div></a>`).join("")}</div>`).join("")
+        <div class="tiny h-bm"><span>pivot ${n2(e.pivot)}</span><span>${e.tf === "M" ? e.bars + "-month base" : Math.round(e.M.baseWk) + "-week base"}${e.tf ? ` <b class="muted">${e.tf === "W" ? "weekly" : "monthly"} chart</b>` : ""}</span><span>Rel vol ${r.rv ? n2(r.rv, 1) + "×" : "—"}</span><span class="${cls(e.ext)}">${Math.abs(e.ext) < 0.5 ? "at its pivot" : pct(e.ext, 0) + " vs pivot"}</span><span>RS ${r.SM.rs ?? "—"}</span>${bp > 1 ? `<span class="muted">${esc(e.bo.slice(5))}</span>` : ""}</div></a>`).join("")}</div>`).join("")
       : `<p class="muted">No breakouts in this period.</p>`;
     observeCharts($("#h-bo"), (sym) => { const c = $(`canvas[data-chart="${CSS.escape(sym)}"]`, $("#h-bo")); return c ? +c.dataset.pv : null; });
     $$("#h-bp button").forEach((b) => (b.onclick = () => { store.set("home_bp", +b.dataset.v); homePage(q); }));
+    $$("#h-btf button").forEach((b) => (b.onclick = () => { store.set("home_btf", b.dataset.k); homePage(q); }));
     $$("#h-bg button").forEach((b) => (b.onclick = () => { store.set("home_bg", b.dataset.k); homePage(q); }));
     if (q && q.get("b")) $("#breakouts").scrollIntoView();
 
@@ -1423,15 +1477,17 @@
       for (const x of list) { const k = x.sym || x.co; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
       const rows = [...by.values()];
       const lim = drawF.all ? rows.length : 60;
-      $("#h-fl").innerHTML = rows.length ? `<div class="card" style="overflow:auto"><table class="t h-ft"><thead><tr><th>Stock</th><th>Filed</th><th>What it says</th><th class="num">1D</th></tr></thead><tbody>
+      $("#h-fl").innerHTML = rows.length ? `<div class="card" style="overflow:auto"><table class="t h-ft"><thead><tr><th>Stock</th><th>Chart</th><th>Filed</th><th>What it says</th><th class="num">1D</th></tr></thead><tbody>
         ${rows.slice(0, lim).map((xs) => { const x = xs[0], r = S.bySym[x.sym]; const [d, tm] = annWhen(x.t); return `<tr>
           <td>${r ? `${star(r.s)} <a href="#/stock/${encodeURIComponent(r.s)}"><b>${esc(r.n)}</b></a><div class="muted tiny">${esc(r.s)}${r.ind ? " · " + esc(r.ind) : ""}</div>` : `<b>${esc(x.co)}</b><div class="muted tiny">${esc(x.sym || "not in the universe")}</div>`}</td>
+          <td>${r ? `<canvas class="an-spark" data-spark="${esc(r.s)}"></canvas>` : ""}</td>
           <td class="tiny"><b>${esc(d)}</b><div class="muted">${esc(tm)}</div></td>
           <td class="an-what">${xs.map(annLine).join("")}</td>
           <td class="num ${cls(r && r.chg)}">${r ? pct(r.chg, 2) : "—"}</td></tr>`; }).join("")}</tbody></table></div>
         ${rows.length > lim ? `<button class="btn small" id="h-fmore" style="margin-top:8px">Show all ${rows.length}</button>` : ""}`
         : `<p class="muted">No filings ${fc === "since" ? "since the last close" : "here"} yet. The feed fills in as NSE publishes them.</p>`;
       const m = $("#h-fmore"); if (m) m.onclick = () => { drawF.all = true; drawF(); };
+      sparks($("#h-fl"));
     };
     drawF();
     $$("#h-fc button").forEach((b) => (b.onclick = () => { fc = b.dataset.k; store.set("home_fc", fc); $$("#h-fc button").forEach((x) => x.classList.toggle("on", x === b)); drawF.all = false; drawF(); }));
@@ -1508,6 +1564,23 @@
     });
   }
 
+  async function setupWhatsNew() {
+    const b = $("#whatsnew"); if (!b) return;
+    let items = [];
+    try { items = await getJSON("assets/whatsnew.json"); } catch (e) { b.style.display = "none"; return; }
+    const seen = store.get("wn_seen", "");
+    if (items.length && items[0].d > seen) b.classList.add("dot");
+    b.onclick = () => {
+      const box = $("#wn-box");
+      if (box.style.display === "block") { box.style.display = "none"; return; }
+      box.innerHTML = `<div class="row" style="justify-content:space-between"><b>What's new</b><button class="icon-btn" id="wn-x">×</button></div>` +
+        items.map((x) => `<div class="wn-item"><div class="muted tiny">${esc(new Date(x.d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }))}</div><b>${esc(x.t)}</b><p>${esc(x.s)}</p></div>`).join("");
+      box.style.display = "block";
+      $("#wn-x").onclick = () => (box.style.display = "none");
+      if (items.length) { store.set("wn_seen", items[0].d); b.classList.remove("dot"); }
+    };
+  }
+
   function setupTheme() {
     $("#theme").onclick = () => {
       const dark = document.documentElement.classList.toggle("dark");
@@ -1550,7 +1623,7 @@
   });
 
   async function start() {
-    setupTips(); setupTheme(); setupSearch(); updateWlCount();
+    setupTips(); setupTheme(); setupSearch(); updateWlCount(); setupWhatsNew();
     try { await loadMain(); } catch (e) {
       app().innerHTML = `<div class="loading">No data yet. Run <code>python -m scanner.run</code> (or the GitHub Action) to build <code>docs/data/results.json</code>.</div>`;
       return;

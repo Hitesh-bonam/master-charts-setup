@@ -383,6 +383,12 @@ def main(argv=None):
         bench = pd.Series(np.nan, index=dates)
     _json(out / "breadth.json", breadth)
     try:
+        from . import timeframes as tf_mod
+        liq = [r["s"] for r in rows if r["sm"][sm_idx["liquid"]]]
+        _json(out / "tf_breakouts.json", {"asof": asof, **tf_mod.breakouts(p, liq, cfg, ath)})
+    except Exception as e:
+        log.warning("weekly / monthly breakouts skipped: %s", e)
+    try:
         from . import announcements as ann_mod
         ann_mod.merge(ann_mod.fetch())
         _json(out / "announcements.json", ann_mod.site_payload())
