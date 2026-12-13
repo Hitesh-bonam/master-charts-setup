@@ -599,15 +599,15 @@
         <div style="text-align:right"><b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">${pct(r.chg, 2)}</span>
         <div class="muted tiny">O ${n2(r.o)} H ${n2(r.h)} L ${n2(r.l)} · Vol ${r.v.toLocaleString("en-IN")} (${n2(r.rv, 1)}× median) · ₹${n2(r.t1)} cr traded</div></div></div>
       <div class="row" style="margin:8px 0">
-        <div class="seg" id="rng">${[[63, "3M"], [126, "6M"], [190, "9M"], [252, "1Y"], [520, "2Y"]].map(([b, t]) => `<button data-b="${b}" class="${b === 252 ? "on" : ""}">${t}</button>`).join("")}</div>
+        <div class="seg" id="rng">${["Fit", "1M", "3M", "6M", "YTD", "1Y", "18M", "3Y", "5Y", "Max"].map((t) => `<button data-r="${t}" class="${t === "1Y" ? "on" : ""}">${t}</button>`).join("")}</div>
         <div class="seg" id="mas">${["sma10", "sma20", "ema21", "sma50", "sma150", "sma200"].map((m) => `<button data-m="${m}" class="${["sma50", "sma200"].includes(m) ? "on" : ""}">${m.toUpperCase()}</button>`).join("")}</div>
-        <label class="tiny"><input type="checkbox" id="cons" checked> contractions</label><label class="tiny"><input type="checkbox" id="logs"> log</label>
+        <label class="tiny"><input type="checkbox" id="bss" checked> bases</label><label class="tiny"><input type="checkbox" id="cons" checked> contractions</label><label class="tiny"><input type="checkbox" id="logs"> log</label>
         <a class="btn small" href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(r.s)}" target="_blank" rel="noopener">TradingView ↗</a>
         <a class="btn small" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}" target="_blank" rel="noopener">NSE ↗</a>
         <a class="btn small" href="https://www.screener.in/company/${encodeURIComponent(r.s)}/" target="_blank" rel="noopener">Screener.in ↗</a>
       </div>
       <div class="card bigchart"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
-        <div class="muted tiny" style="padding:4px 6px">Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · ○ squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>
+        <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · ○ squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>
       <div class="grid2" style="margin-top:14px">
         <div class="card"><h3 style="padding:12px 14px 0">On each screen</h3><table class="t">${stRows}</table></div>
         <div class="card"><h3 style="padding:12px 14px 0">Stock</h3><div class="kv">${["rs", "rsMom", "vs50", "vs150", "vs200", "fromHigh", "aboveLow", "fromAth", "mcap", "turn", "listedWk", "vol1050", "atr1050", "ud50", "tt"].map((k) =>
@@ -624,13 +624,31 @@
       (k, v) => (k === "ext" || k === "peak" ? `<span class="${cls(v)}">${pct(v)}</span>` : typeof v === "number" ? n2(v) : esc(v)));
     const d = await chartOf(sym);
     const cv = $("#big");
-    const opts = { bars: 252, lines: ["sma50", "sma200"], pivot: r.f.length ? r.f[0].M.pivot : null, showCons: true };
+    const opts = { bars: 252, lines: store.get("biglines", ["sma50", "sma200"]), pivot: r.f.length ? r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot : null, showCons: true };
+    $$("#mas button").forEach((b) => b.classList.toggle("on", opts.lines.includes(b.dataset.m)));
     const redraw = () => BChart.draw(cv, d, opts);
+    const N = d.c.length;
+    const span = (t) => {
+      if (t === "Max") return N;
+      if (t === "YTD") { const y = d.dates[N - 1].slice(0, 4); return Math.max(20, N - d.dates.findIndex((x) => x && x.startsWith(y))); }
+      if (t === "Fit") {   // from the start of the oldest open base, with a little room
+        const open = (d.bases || []).filter((b) => b.forming).map((b) => b.a);
+        return open.length ? Math.min(N, Math.max(40, Math.round((N - Math.min(...open)) * 1.08))) : 252;
+      }
+      return { "1M": 21, "3M": 63, "6M": 126, "1Y": 252, "18M": 378, "3Y": 756, "5Y": 1260 }[t];
+    };
+    const tf = store.get("bigrange", "1Y");
+    opts.bars = span(tf);
+    $$("#rng button").forEach((x) => x.classList.toggle("on", x.dataset.r === tf));
     redraw();
-    BChart.attachHover(cv, d, opts, $("#ctip"));
-    $$("#rng button").forEach((b) => (b.onclick = () => { opts.bars = +b.dataset.b; $$("#rng button").forEach((x) => x.classList.toggle("on", x === b)); redraw(); }));
+    BChart.attachHover(cv, d, opts, $("#ctip"), () => $$("#rng button").forEach((x) => x.classList.toggle("on", false)));
+    $$("#rng button").forEach((b) => (b.onclick = () => {
+      opts.bars = span(b.dataset.r); opts.end = null; store.set("bigrange", b.dataset.r);
+      $$("#rng button").forEach((x) => x.classList.toggle("on", x === b)); redraw();
+    }));
+    $("#bss").onchange = (e) => { opts.showBases = e.target.checked; redraw(); };
     $$("#mas button").forEach((b) => (b.onclick = () => {
-      b.classList.toggle("on"); opts.lines = $$("#mas button.on").map((x) => x.dataset.m); redraw();
+      b.classList.toggle("on"); opts.lines = $$("#mas button.on").map((x) => x.dataset.m); store.set("biglines", opts.lines); redraw();
     }));
     $("#cons").onchange = (e) => { opts.showCons = e.target.checked; redraw(); };
     $("#logs").onchange = (e) => { opts.log = e.target.checked; redraw(); };

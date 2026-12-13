@@ -158,6 +158,8 @@ Useful flags:
   - *Fresh*: broke out in the last 5 sessions.
   - *Climbing*: still holding.
   - *Played out*: a close 8% under the pivot, or under the 50-day line after closing above it. You can change this on the site.
+- **Charts**: drag to move back in time, scroll or pinch to zoom, double-click to jump to the latest bar;
+  a crosshair shows each day's OHLC, change, volume and relative volume. Up to 5 years of daily bars per stock.
 - **Backtest**: breakouts are judged with only the data known the day before. Stops, moving-average exits,
   break-even stops, profit targets, time limits, circuit-locked days, max positions, RS-first priority,
   risk sizing, a turnover cap and costs are all modelled. The page shows the equity curve against the

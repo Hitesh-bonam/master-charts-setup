@@ -57,17 +57,34 @@
 
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+  const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const fmtP = (x) => (x === null || x === undefined || !isFinite(x) ? "—" : x >= 1000 ? x.toFixed(1) : x.toFixed(2));
+  const maName = (n) => n.toUpperCase().replace(/^(SMA|EMA)(\d+)/, (_, a, b) => (a === "SMA" ? "MA" : "EMA") + b);
+
+  /** The visible window: opts.end (last bar shown, default the latest) and opts.bars. */
+  function view(N, opts) {
+    const bars = Math.max(10, Math.min(N, Math.round(opts.bars || 190)));
+    const end = Math.max(bars - 1, Math.min(N - 1, opts.end === undefined || opts.end === null ? N - 1 : Math.round(opts.end)));
+    return { bars, end, i0: Math.max(0, end - bars + 1) };
+  }
+
+  function pill(ctx, x, y, w, h, r, fill) {
+    ctx.fillStyle = fill; ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+    ctx.fill();
+  }
+
   /**
    * draw(canvas, d, opts)
    *  d: {dates[], o[], h[], l[], c[], v[], bases[], marks{sq,fp,so}, hv{}, cons[]}
-   *  opts: {bars, lines:["sma50","sma200"], pivot, showBases, showCons, compact, log}
+   *  opts: {bars, end, lines:["sma50","sma200"], pivot, showBases, showCons, compact, log, hover:{i, y}}
    */
   function draw(canvas, d, opts) {
     opts = opts || {};
     const dpr = window.devicePixelRatio || 1;
     const W = canvas.clientWidth, H = canvas.clientHeight;
     if (!W || !H) return;
-    canvas.width = W * dpr; canvas.height = H * dpr;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = W * dpr; canvas.height = H * dpr; }
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
@@ -79,96 +96,93 @@
       bg: css("--card", "#ffffff"), ma: [css("--ma1", "#2563eb"), css("--ma2", "#9ca3af"), css("--ma3", "#db2777"), css("--ma4", "#f59e0b")],
     };
     const N = d.c.length;
-    const bars = Math.min(N, opts.bars || 190);
-    const i0 = N - bars;
-    const lines = (opts.lines || ["sma50", "sma200"]).map((n) => ({ name: n, v: line(n, d.c) }));
+    if (!N) return;
+    const { bars, end: i1, i0 } = view(N, opts);
+    opts._view = { bars, end: i1 };
+    if (!d._lines) d._lines = {};
+    const lines = (opts.lines || ["sma50", "sma200"]).map((n) => ({ name: n, v: d._lines[n] || (d._lines[n] = line(n, d.c)) }));
 
-    const padR = opts.compact ? 46 : 56, padL = 4, padT = 14, axisH = 16;
-    const volH = Math.round((H - padT - axisH) * (opts.compact ? 0.18 : 0.2));
+    const big = !opts.compact;
+    const padR = big ? 64 : 46, padL = 4, padT = big ? 26 : 14, axisH = 18;
+    const volH = Math.round((H - padT - axisH) * (big ? 0.18 : 0.18));
     const priceH = H - padT - axisH - volH - 4;
     const plotW = W - padL - padR;
     const bw = plotW / bars;
 
-    // ---- price range
+    // ---- price range (what is visible)
     let lo = Infinity, hi = -Infinity;
-    for (let i = i0; i < N; i++) { lo = Math.min(lo, d.l[i]); hi = Math.max(hi, d.h[i]); }
-    if (opts.pivot) { hi = Math.max(hi, opts.pivot); lo = Math.min(lo, opts.pivot); }
-    for (const b of d.bases || []) {
-      if (b.b >= i0 && (opts.showBases !== false)) { hi = Math.max(hi, b.p); }
-    }
-    const pad = (hi - lo) * 0.06;
+    for (let i = i0; i <= i1; i++) { lo = Math.min(lo, d.l[i]); hi = Math.max(hi, d.h[i]); }
+    const span0 = hi - lo;
+    if (opts.pivot && opts.pivot < hi + span0 * 0.35 && opts.pivot > lo - span0 * 0.35) { hi = Math.max(hi, opts.pivot); lo = Math.min(lo, opts.pivot); }
+    const pad = (hi - lo) * 0.07;
     hi += pad; lo -= pad;
     const useLog = opts.log && lo > 0;
-    const ty = (p) => {
-      if (useLog) return padT + (Math.log(hi) - Math.log(p)) / (Math.log(hi) - Math.log(lo)) * priceH;
-      return padT + (hi - p) / (hi - lo) * priceH;
-    };
+    const ty = (p) => (useLog ? padT + (Math.log(hi) - Math.log(p)) / (Math.log(hi) - Math.log(lo)) * priceH : padT + (hi - p) / (hi - lo) * priceH);
+    const fy = (y) => (useLog ? Math.exp(Math.log(hi) - (y - padT) / priceH * (Math.log(hi) - Math.log(lo))) : hi - (y - padT) / priceH * (hi - lo));
     const tx = (i) => padL + (i - i0 + 0.5) * bw;
     let vmax = 0;
-    for (let i = i0; i < N; i++) vmax = Math.max(vmax, d.v[i] || 0);
+    for (let i = i0; i <= i1; i++) vmax = Math.max(vmax, d.v[i] || 0);
     const vTop = padT + priceH + 4;
     const vy = (v) => vTop + volH - (vmax ? v / vmax * volH : 0);
+    const inView = (i) => i >= i0 && i <= i1;
 
-    // ---- grid + price axis
-    ctx.font = "10px system-ui, sans-serif";
-    ctx.textBaseline = "middle";
+    ctx.save();
+    ctx.beginPath(); ctx.rect(padL, 0, plotW, H); ctx.clip();
+    // ---- grid
     ctx.strokeStyle = col.grid; ctx.lineWidth = 1;
-    for (const t of niceTicks(lo, hi, opts.compact ? 4 : 6)) {
-      const y = Math.round(ty(t)) + 0.5;
-      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
-      ctx.fillStyle = col.text; ctx.textAlign = "left";
-      ctx.fillText(t >= 1000 ? t.toFixed(0) : t.toFixed(t < 10 ? 2 : 1), padL + plotW + 4, y);
-    }
-    // month ticks
-    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    const yt = niceTicks(lo, hi, big ? 7 : 4);
+    for (const t of yt) { const y = Math.round(ty(t)) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke(); }
+    // month grid + labels (thinned to fit)
+    const monthIdx = [];
     let lastM = -1;
-    for (let i = i0; i < N; i++) {
-      const dt = d.dates[i];
-      if (!dt) continue;
+    for (let i = i0; i <= i1; i++) {
+      const dt = d.dates[i]; if (!dt) continue;
       const m = +dt.slice(5, 7);
-      if (m !== lastM) {
-        if (lastM !== -1) {
-          const x = Math.round(tx(i) - bw / 2) + 0.5;
-          ctx.strokeStyle = col.grid; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, vTop + volH); ctx.stroke();
-          ctx.fillStyle = col.text;
-          const lab = m === 1 ? dt.slice(0, 4) : MONTHS[m - 1];
-          if (tx(i) > padL + 12 && tx(i) < padL + plotW - 12) ctx.fillText(lab, tx(i) + bw * 4, vTop + volH + 3);
-        }
-        lastM = m;
-      }
+      if (m !== lastM && lastM !== -1) monthIdx.push(i);
+      lastM = m;
     }
+    const every = Math.max(1, Math.ceil(monthIdx.length / Math.max(1, Math.floor(plotW / 60))));
+    monthIdx.forEach((i, k) => {
+      if (k % every) return;
+      const x = Math.round(tx(i) - bw / 2) + 0.5;
+      ctx.strokeStyle = col.grid; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, vTop + volH); ctx.stroke();
+    });
 
     // ---- bases
     if (opts.showBases !== false) {
       for (const b of d.bases || []) {
-        if (b.b < i0) continue;
-        const a = Math.max(b.a, i0);
-        const x1 = tx(a) - bw / 2, x2 = tx(b.b) + bw / 2;
+        if (b.b < i0 || b.a > i1) continue;
+        const x1 = tx(Math.max(b.a, i0 - 1)) - bw / 2, x2 = tx(Math.min(b.b, i1 + 1)) + bw / 2;
         const y1 = ty(b.p), y2 = ty(b.lo);
         const inner = b.lvl > 1;
         const c = inner ? col.inner : col.base;
         ctx.globalAlpha = b.forming ? 0.10 : 0.06;
         ctx.fillStyle = c; ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
-        ctx.globalAlpha = 0.9;
+        ctx.globalAlpha = 0.85;
         ctx.setLineDash([3, 3]); ctx.strokeStyle = c; ctx.lineWidth = 1;
         ctx.strokeRect(Math.round(x1) + 0.5, Math.round(y1) + 0.5, Math.round(x2 - x1), Math.round(y2 - y1));
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
         if (b.lab && x2 - x1 > 18) {
-          ctx.font = (opts.compact ? "9.5px" : "10.5px") + " system-ui, sans-serif";
+          ctx.font = (big ? "600 11px" : "9.5px") + " Inter, system-ui, sans-serif";
           ctx.textAlign = "left"; ctx.textBaseline = "bottom";
           ctx.fillStyle = inner ? col.inner : col.pivot;
-          ctx.fillText(b.lab, Math.max(x1 + 2, padL + 2), y1 - 2);
+          ctx.fillText(b.lab, Math.max(x1 + 3, padL + 3), y1 - 3);
+        }
+        // breakout arrow
+        if (big && !b.forming && inView(b.b)) {
+          const x = tx(b.b), y = ty(d.h[b.b]) - 6;
+          ctx.fillStyle = col.up; ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x - 4.5, y); ctx.lineTo(x + 4.5, y); ctx.closePath(); ctx.fill();
         }
       }
     }
 
-    // ---- contractions (zigzag) of the current base
+    // ---- contractions (zigzag)
     if (opts.showCons && d.cons) {
       ctx.strokeStyle = col.squat; ctx.lineWidth = 1.2;
-      ctx.font = "9.5px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+      ctx.font = "9.5px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
       for (const [hiI, loI, dep] of d.cons) {
-        if (hiI < i0) continue;
+        if (loI < i0 || hiI > i1) continue;
         ctx.beginPath(); ctx.moveTo(tx(hiI), ty(d.h[hiI])); ctx.lineTo(tx(loI), ty(d.l[loI])); ctx.stroke();
         ctx.fillStyle = col.squat; ctx.fillText("-" + Math.round(dep) + "%", tx(loI), ty(d.l[loI]) + 3);
       }
@@ -176,114 +190,208 @@
 
     // ---- moving averages
     lines.forEach((ln, k) => {
-      ctx.strokeStyle = col.ma[k % col.ma.length]; ctx.lineWidth = 1.2; ctx.beginPath();
+      ctx.strokeStyle = col.ma[k % col.ma.length]; ctx.lineWidth = big ? 1.4 : 1.2; ctx.beginPath();
       let started = false;
-      for (let i = i0; i < N; i++) {
+      for (let i = Math.max(0, i0 - 1); i <= Math.min(N - 1, i1 + 1); i++) {
         const v = ln.v[i];
-        if (v === null || v < lo || v > hi) { started = false; continue; }
+        if (v === null) { started = false; continue; }
         if (!started) { ctx.moveTo(tx(i), ty(v)); started = true; } else ctx.lineTo(tx(i), ty(v));
       }
       ctx.stroke();
     });
 
     // ---- candles + volume
-    const cw = Math.max(1, Math.min(9, bw * 0.68));
-    for (let i = i0; i < N; i++) {
+    const cw = Math.max(1, Math.min(11, bw * 0.7));
+    for (let i = i0; i <= i1; i++) {
       const up = d.c[i] >= d.o[i];
-      ctx.strokeStyle = ctx.fillStyle = up ? col.up : col.down;
+      const cc = up ? col.up : col.down;
+      ctx.strokeStyle = ctx.fillStyle = cc;
       const x = tx(i);
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, ty(d.h[i])); ctx.lineTo(Math.round(x) + 0.5, ty(d.l[i])); ctx.stroke();
       const yo = ty(d.o[i]), yc = ty(d.c[i]);
       ctx.fillRect(x - cw / 2, Math.min(yo, yc), cw, Math.max(1, Math.abs(yc - yo)));
-      ctx.globalAlpha = 0.45;
+      ctx.globalAlpha = 0.35;
       ctx.fillRect(x - cw / 2, vy(d.v[i] || 0), cw, vTop + volH - vy(d.v[i] || 0));
       ctx.globalAlpha = 1;
     }
-    // HV labels
-    ctx.font = "8.5px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillStyle = col.text;
+    ctx.font = "600 8.5px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillStyle = col.text;
     for (const k in d.hv || {}) {
       const i = +k;
-      if (i < i0) continue;
+      if (!inView(i)) continue;
       ctx.fillText(d.hv[k], tx(i), Math.max(vTop + 8, vy(d.v[i]) - 1));
     }
 
     // ---- marks
     const m = d.marks || {};
     ctx.lineWidth = 1.5;
-    for (const i of m.sq || []) {
-      if (i < i0) continue;
-      ctx.strokeStyle = col.squat; ctx.beginPath(); ctx.arc(tx(i), ty(d.h[i]) - 6, 3.5, 0, Math.PI * 2); ctx.stroke();
-    }
-    for (const i of m.fp || []) {
-      if (i < i0) continue;
-      ctx.fillStyle = col.down; ctx.beginPath(); ctx.arc(tx(i), ty(d.h[i]) - 13, 2.6, 0, Math.PI * 2); ctx.fill();
-    }
-    for (const i of m.so || []) {
-      if (i < i0) continue;
-      ctx.fillStyle = col.ma[0]; ctx.beginPath(); ctx.arc(tx(i), ty(d.l[i]) + 6, 2.4, 0, Math.PI * 2); ctx.fill();
-    }
+    for (const i of m.sq || []) { if (!inView(i)) continue; ctx.strokeStyle = col.squat; ctx.beginPath(); ctx.arc(tx(i), ty(d.h[i]) - 6, 3.5, 0, Math.PI * 2); ctx.stroke(); }
+    for (const i of m.fp || []) { if (!inView(i)) continue; ctx.fillStyle = col.down; ctx.beginPath(); ctx.arc(tx(i), ty(d.h[i]) - 13, 2.6, 0, Math.PI * 2); ctx.fill(); }
+    for (const i of m.so || []) { if (!inView(i)) continue; ctx.fillStyle = col.ma[0]; ctx.beginPath(); ctx.arc(tx(i), ty(d.l[i]) + 6, 2.4, 0, Math.PI * 2); ctx.fill(); }
 
-    // ---- pivot line + pill
-    if (opts.pivot) {
+    // ---- pivot line
+    if (opts.pivot && opts.pivot <= hi && opts.pivot >= lo) {
       const y = Math.round(ty(opts.pivot)) + 0.5;
-      ctx.setLineDash([5, 4]); ctx.strokeStyle = col.pivot; ctx.lineWidth = 1;
+      ctx.setLineDash([6, 4]); ctx.strokeStyle = col.pivot; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke(); ctx.setLineDash([]);
-      const txt = opts.pivot.toFixed(2);
-      ctx.font = "bold 10px system-ui, sans-serif";
-      const tw = ctx.measureText(txt).width + 8;
-      ctx.fillStyle = col.pivot; ctx.fillRect(padL + plotW + 1, y - 8, Math.min(tw, padR - 2), 16);
-      ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(txt, padL + plotW + 4, y);
-    }
-    // last price tag
-    const lc = d.c[N - 1];
-    {
-      const y = ty(lc);
-      ctx.font = "10px system-ui, sans-serif";
-      const up = N > 1 ? lc >= d.c[N - 2] : true;
-      if (!opts.pivot || Math.abs(y - ty(opts.pivot)) > 14) {
-        ctx.fillStyle = up ? col.up : col.down;
-        ctx.fillRect(padL + plotW + 1, y - 7, padR - 2, 14);
-        ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-        ctx.fillText(lc >= 1000 ? lc.toFixed(0) : lc.toFixed(2), padL + plotW + 4, y);
+      if (big) {
+        const t = "pivot ₹" + fmtP(opts.pivot);
+        ctx.font = "600 11px Inter, system-ui, sans-serif";
+        const w = ctx.measureText(t).width + 12;
+        pill(ctx, padL + plotW - w - 6, y - 18, w, 16, 4, col.pivot);
+        ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(t, padL + plotW - w, y - 10);
       }
     }
-
-    // legend
-    if (!opts.compact) {
-      ctx.font = "10px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
-      let x = padL + 4;
-      lines.forEach((ln, k) => {
-        ctx.fillStyle = col.ma[k % col.ma.length];
-        const t = ln.name.toUpperCase().replace("SMA", "SMA ").replace("EMA", "EMA ");
-        ctx.fillText(t, x, 1); x += ctx.measureText(t).width + 10;
-      });
+    // last close line
+    const lc = d.c[N - 1];
+    if (big && lc <= hi && lc >= lo) {
+      const y = Math.round(ty(lc)) + 0.5;
+      ctx.setLineDash([2, 3]); ctx.strokeStyle = N > 1 && lc < d.c[N - 2] ? col.down : col.up; ctx.globalAlpha = 0.6;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
     }
 
-    canvas._geom = { i0, N, tx, ty, bw, padL, plotW, padT, priceH, vTop, volH, lo, hi, d, useLog };
-  }
+    // ---- crosshair
+    const hv = opts.hover;
+    if (hv && inView(hv.i)) {
+      ctx.strokeStyle = col.text; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.globalAlpha = 0.8;
+      const cx = Math.round(tx(hv.i)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, vTop + volH); ctx.stroke();
+      if (hv.y >= padT && hv.y <= padT + priceH) { ctx.beginPath(); ctx.moveTo(padL, Math.round(hv.y) + 0.5); ctx.lineTo(padL + plotW, Math.round(hv.y) + 0.5); ctx.stroke(); }
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+    ctx.restore();
 
-  function attachHover(canvas, d, opts, tip) {
-    function move(ev) {
-      const g = canvas._geom;
-      if (!g) return;
-      const r = canvas.getBoundingClientRect();
-      const x = ev.clientX - r.left;
-      const i = Math.floor((x - g.padL) / g.bw) + g.i0;
-      if (i < g.i0 || i >= g.N) { tip.style.display = "none"; return; }
+    // ---- right axis: ticks, then tags (MAs, pivot, last close, crosshair price)
+    ctx.font = (big ? "11px" : "10px") + " Inter, system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillStyle = col.text;
+    for (const t of yt) { const y = ty(t); if (y > padT - 2 && y < padT + priceH + 2) ctx.fillText(t >= 1000 ? t.toFixed(0) : t.toFixed(t < 10 ? 2 : 1), padL + plotW + 6, y); }
+    const tags = [];
+    if (big) lines.forEach((ln, k) => { const v = ln.v[i1]; if (v !== null && v <= hi && v >= lo) tags.push({ y: ty(v), t: maName(ln.name), c: col.ma[k % col.ma.length] }); });
+    if (opts.pivot && opts.pivot <= hi && opts.pivot >= lo) tags.push({ y: ty(opts.pivot), t: fmtP(opts.pivot), c: col.pivot, pri: 1 });
+    if (lc <= hi && lc >= lo) tags.push({ y: ty(lc), t: fmtP(lc), c: N > 1 && lc < d.c[N - 2] ? col.down : col.up, pri: 2 });
+    tags.sort((a, b) => a.y - b.y);
+    for (let k = 1; k < tags.length; k++) if (tags[k].y - tags[k - 1].y < 16) tags[k].y = tags[k - 1].y + 16;   // no overlaps
+    for (const g of tags) {
+      pill(ctx, padL + plotW + 2, g.y - 8, padR - 4, 16, 3, g.c);
+      ctx.fillStyle = "#fff"; ctx.font = "600 10.5px Inter, system-ui, sans-serif"; ctx.fillText(g.t, padL + plotW + 6, g.y);
+    }
+    if (hv && hv.y >= padT && hv.y <= padT + priceH) {
+      pill(ctx, padL + plotW + 2, hv.y - 8, padR - 4, 16, 3, col.ink);
+      ctx.fillStyle = col.bg; ctx.font = "600 10.5px Inter, system-ui, sans-serif"; ctx.fillText(fmtP(fy(hv.y)), padL + plotW + 6, hv.y);
+    }
+    // ---- bottom axis: months, crosshair date
+    ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = col.text; ctx.font = (big ? "11px" : "10px") + " Inter, system-ui, sans-serif";
+    monthIdx.forEach((i, k) => {
+      if (k % every) return;
+      const dt = d.dates[i], mm = +dt.slice(5, 7);
+      const x = tx(i) - bw / 2;
+      if (x > padL + 14 && x < padL + plotW - 14) ctx.fillText(mm === 1 ? dt.slice(0, 4) : MONTHS[mm - 1], x, vTop + volH + 4);
+    });
+    if (hv && inView(hv.i) && d.dates[hv.i]) {
+      const t = d.dates[hv.i];
+      ctx.font = "600 10.5px Inter, system-ui, sans-serif";
+      const w = ctx.measureText(t).width + 12, x = Math.max(padL, Math.min(padL + plotW - w, tx(hv.i) - w / 2));
+      pill(ctx, x, vTop + volH + 2, w, 15, 3, col.ink);
+      ctx.fillStyle = col.bg; ctx.textAlign = "left"; ctx.fillText(t, x + 6, vTop + volH + 4);
+    }
+
+    // ---- header: OHLC of the hovered (or last visible) bar, then the moving averages
+    if (big) {
+      const i = hv && inView(hv.i) ? hv.i : i1;
       const prev = i > 0 ? d.c[i - 1] : d.c[i];
       const ch = (d.c[i] / prev - 1) * 100;
-      tip.innerHTML = `<b>${d.dates[i] || ""}</b> O ${d.o[i]} H ${d.h[i]} L ${d.l[i]} C <b>${d.c[i]}</b> ` +
-        `<span class="${ch >= 0 ? "pos" : "neg"}">${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%</span> Vol ${fmtNum(d.v[i])}`;
-      tip.style.display = "block";
-      draw(canvas, d, opts);
-      const ctx = canvas.getContext("2d");
-      ctx.strokeStyle = css("--muted", "#888"); ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
-      const cx = Math.round(g.tx(i)) + 0.5;
-      ctx.beginPath(); ctx.moveTo(cx, g.padT); ctx.lineTo(cx, g.vTop + g.volH); ctx.stroke(); ctx.setLineDash([]);
+      const dcol = d.c[i] >= prev ? col.up : col.down;
+      const dt = d.dates[i] ? new Date(d.dates[i] + "T00:00:00") : null;
+      let x = padL + 4;
+      const y = 12;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      const seg = (t, c, bold) => { ctx.font = (bold ? "600 " : "") + "11.5px Inter, system-ui, sans-serif"; ctx.fillStyle = c; ctx.fillText(t, x, y); x += ctx.measureText(t).width + 9; };
+      if (dt) seg(DAYS[dt.getDay()] + " " + d.dates[i], col.ink, true);
+      seg("O " + fmtP(d.o[i]), dcol); seg("H " + fmtP(d.h[i]), dcol); seg("L " + fmtP(d.l[i]), dcol); seg("C " + fmtP(d.c[i]), dcol, true);
+      seg((ch >= 0 ? "+" : "") + ch.toFixed(2) + "%", dcol, true);
+      seg("Vol " + fmtNum(d.v[i]), col.text);
+      let med = null;
+      if (i >= 20) { const a = d.v.slice(i - 20, i).slice().sort((p, q) => p - q); med = (a[9] + a[10]) / 2; }
+      if (med) seg("Rel vol " + (d.v[i] / med).toFixed(2) + "×", col.text);
+      if (x < plotW - 120) lines.forEach((ln, k) => { const v = ln.v[i]; if (v !== null) seg(maName(ln.name) + " " + fmtP(v), col.ma[k % col.ma.length]); });
     }
-    canvas.addEventListener("mousemove", move);
-    canvas.addEventListener("mouseleave", () => { tip.style.display = "none"; draw(canvas, d, opts); });
+
+    canvas._geom = { i0, i1, N, tx, ty, fy, bw, padL, plotW, padT, priceH, vTop, volH, lo, hi, d, useLog, bars };
+  }
+
+  /** Pan (drag), zoom (wheel / pinch), crosshair (hover), reset (double-click) on a big chart. */
+  function attachHover(canvas, d, opts, tip, onView) {
+    if (tip) tip.style.display = "none";
+    let raf = 0;
+    const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(canvas, d, opts); }); };
+    const N = d.c.length;
+    const barAt = (x) => { const g = canvas._geom; return g ? Math.floor((x - g.padL) / g.bw) + g.i0 : null; };
+    const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+    const setView = (bars, end) => {
+      bars = Math.max(20, Math.min(N, Math.round(bars)));
+      end = Math.max(bars - 1, Math.min(N - 1, Math.round(end)));
+      opts.bars = bars; opts.end = end >= N - 1 ? null : end;
+      if (onView) onView(opts);
+      redraw();
+    };
+    let drag = null;
+    canvas.style.cursor = "crosshair";
+    canvas.style.touchAction = "none";
+    const pointers = new Map();
+    canvas.addEventListener("pointerdown", (ev) => {
+      canvas.setPointerCapture(ev.pointerId);
+      pointers.set(ev.pointerId, local(ev));
+      const v = view(N, opts);
+      if (pointers.size === 1) drag = { x: local(ev)[0], end: v.end, bars: v.bars, moved: false };
+      else if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        drag = { pinch: Math.abs(a[0] - b[0]) || 1, bars: v.bars, end: v.end, mid: barAt((a[0] + b[0]) / 2) };
+      }
+    });
+    canvas.addEventListener("pointermove", (ev) => {
+      const [x, y] = local(ev);
+      if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, [x, y]);
+      const g = canvas._geom;
+      if (drag && g && pointers.size === 2 && drag.pinch) {
+        const [a, b] = [...pointers.values()];
+        const bars = drag.bars * drag.pinch / (Math.abs(a[0] - b[0]) || 1);
+        setView(bars, drag.mid + (drag.end - drag.mid) * bars / drag.bars);
+        return;
+      }
+      if (drag && g && pointers.size === 1 && !drag.pinch) {
+        const dx = x - drag.x;
+        if (Math.abs(dx) > 3) drag.moved = true;
+        if (drag.moved) { canvas.style.cursor = "grabbing"; opts.hover = null; setView(drag.bars, drag.end - dx / g.bw); return; }
+      }
+      const i = barAt(x);
+      opts.hover = i === null || i < 0 || i >= N ? null : { i: Math.min(i, view(N, opts).end), y };
+      redraw();
+    });
+    const up = (ev) => { pointers.delete(ev.pointerId); if (!pointers.size) { drag = null; canvas.style.cursor = "crosshair"; } };
+    canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") { opts.hover = null; redraw(); } });
+    canvas.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      const v = view(N, opts);
+      const g = canvas._geom;
+      if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) { setView(v.bars, v.end + ev.deltaX / (g ? g.bw : 4)); return; }   // trackpad sideways = pan
+      const [x] = local(ev);
+      const at = Math.max(v.i0, Math.min(v.end, barAt(x) ?? v.end));
+      const bars = v.bars * Math.pow(1.0018, ev.deltaY);
+      setView(bars, at + (v.end - at) * bars / v.bars);
+    }, { passive: false });
+    canvas.addEventListener("dblclick", () => setView(opts.bars, N - 1));
+    canvas.tabIndex = 0;
+    canvas.addEventListener("keydown", (ev) => {
+      const v = view(N, opts);
+      const step = Math.max(1, Math.round(v.bars / 10));
+      if (ev.key === "ArrowLeft") setView(v.bars, v.end - step);
+      else if (ev.key === "ArrowRight") setView(v.bars, v.end + step);
+      else if (ev.key === "+" || ev.key === "=") setView(v.bars / 1.25, v.end);
+      else if (ev.key === "-") setView(v.bars * 1.25, v.end);
+      else return;
+      ev.preventDefault();
+    });
   }
 
   /** simple line chart for breadth / equity curves: series = [{name, v[], color, axis}] */

@@ -8,7 +8,7 @@ site:
   title: "master.charts"
   tagline: "Bases, breakouts, backtests."
   chart_months: 9              # how much history a stock card's chart shows
-  chart_sessions: 520          # daily bars shipped per stock (≈ 2 years) for the stock page
+  chart_sessions: 1300         # daily bars shipped per stock (≈ 5 years) for the stock page
   timezone: "Asia/Kolkata"
 
 # ---------------------------------------------------------------------------
@@ -90,7 +90,7 @@ bases:
   zigzag_atr_mult: 2.0                # swing size used to count contractions inside a base
   count_reset: sma200          # a close under the 200-day SMA resets the base count to B1
   failed_poke_sessions: 10     # a breakout that closes back inside within N sessions
-  history_sessions: 520        # bases / breakouts kept for charts and "earlier bases"
+  history_sessions: 1300       # bases / breakouts kept for charts and "earlier bases" (≈ 5 years)
 
 # ---------------------------------------------------------------------------
 # Preset screens. Each rule is   measure: [min, max]
