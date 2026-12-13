@@ -153,6 +153,10 @@ class Engine:
         self.young_atr = float(bcfg.get("young_absorb_atr", 0.0))
         self.skip_old_only = bool(bcfg.get("confirm_skip_old_only", False))   # >0: absorb closes within k x ATR% of the lid   # the pivot close tops the previous (n-1) closes
         self.hl_dynamic = bool(bcfg.get("higher_low_dynamic", False))
+        # >0: the shakeout allowance is this many x the stock's 14-day average range % (instead of a flat %)
+        self.hl_atr = float(bcfg.get("higher_low_atr_mult", 0.0))
+        self.hl_atr_n = int(bcfg.get("higher_low_atr_sessions", 14))
+        self.hl_atr_max = float(bcfg.get("higher_low_atr_max_pct", 100.0))
         self.zz = float(bcfg.get("zigzag_pct", 4))
         self.zz_atr = float(bcfg.get("zigzag_atr_mult", 2.0))
         self.fp_n = int(bcfg.get("failed_poke_sessions", 10))
@@ -172,6 +176,7 @@ class Engine:
         self.tie_poke = bool(bcfg.get("tie_is_poke", False))
         self.tie_max = int(bcfg.get("tie_max_sessions", 10 ** 6))
         self.spawn = str(bcfg.get("poke_spawns_base", "none"))   # none | pokes | old | all
+        self.same_keep = str(bcfg.get("same_pivot_keeps", "older"))   # older | younger
         self.line_all = bool(bcfg.get("line_rule_all_bases", False))   # old bases too: lid rises under the line
         self.skip_mode = str(bcfg.get("confirm_skip_mode", "pct"))   # pct | line | either | both
         self.first_n = int(bcfg.get("young_high_first_days", 2))
@@ -265,7 +270,14 @@ class Engine:
                 return True
             if self.hl_dynamic:                # measure against the base that is below it now
                 return dyn_valid(e)[k]
-            return rq.q(max(s + 1, 0), e) > st_pl[k] * self.hl_tol
+            return rq.q(max(s + 1, 0), e) > st_pl[k] * hl_tol(s)
+
+        def hl_tol(s: int) -> float:
+            if self.hl_atr <= 0:
+                return self.hl_tol
+            a = max(0, s - self.hl_atr_n + 1)
+            atrp = (self.P_trpct[s + 1] - self.P_trpct[a]) / max(1, s + 1 - a)
+            return 1 - min(self.hl_atr * atrp, self.hl_atr_max) / 100
 
         dyn_cache = {}
 
@@ -445,19 +457,21 @@ class Engine:
             first: dict = {}
             for x in res.breakouts:
                 key = (x[2], round(x[1], 6))
-                if key not in first or x[0] < first[key][0]:
+                if key not in first or ((x[0] < first[key][0]) if self.same_keep == "older"
+                                        else (x[0] > first[key][0])):
                     first[key] = x
             keep_ids = {id(x) for x in first.values()}
             res.breakouts = [x for x in res.breakouts if id(x) in keep_ids]
             seen, st2 = set(), []
-            for s_, p_ in res.stack:
+            for s_, p_ in (res.stack if self.same_keep == "older" else res.stack[::-1]):
                 if round(p_, 6) not in seen:
                     seen.add(round(p_, 6)); st2.append((s_, p_))
-            res.stack = st2
+            res.stack = st2 if self.same_keep == "older" else st2[::-1]
             firstc: dict = {}
             for x in res.crosses:
                 key = (x[0], round(x[2], 6))
-                if key not in firstc or x[1] < firstc[key][1]:
+                if key not in firstc or ((x[1] < firstc[key][1]) if self.same_keep == "older"
+                                         else (x[1] > firstc[key][1])):
                     firstc[key] = x
             keep_c = {id(x) for x in firstc.values()}
             res.crosses = [x for x in res.crosses if id(x) in keep_c]
