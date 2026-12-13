@@ -678,7 +678,12 @@ def analyze(arr: dict, cfg: dict, stock_at, pre_ath=None, window: int | None = N
     sma200 = arr.get("sma200")
     reset = -10 ** 9
     if sma200 is not None:
-        below = np.nonzero((arr["c"] < sma200) & np.isfinite(sma200))[0]
+        under = (arr["c"] < sma200) & np.isfinite(sma200)
+        k = max(1, int(cfg["bases"].get("count_reset_closes", 1)))   # consecutive closes under it needed
+        if k > 1:
+            run = np.convolve(under.astype(int), np.ones(k, dtype=int), "full")[:len(under)] >= k
+            under = run
+        below = np.nonzero(under)[0]
         if len(below):
             reset = int(below[-1])
 

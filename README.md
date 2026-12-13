@@ -209,9 +209,9 @@ Checked in Dec 2026 against numbers copied from BananaPatterns' own pages (files
 
 | what | match |
 |---|---|
-| Their bases (last 12 months + forming) that we also find — 37 stocks used for tuning | 85% |
-| …same, on 66 stocks never used for tuning (three later sets of 24, 21 and 21) | 93% / 82% / 84% |
-| …found **and starting on exactly the same day**: tuning / hold-out / set 3 / set 4 | 77% / 87% / 69% / 78% of all their bases (90% / 94% / 85% / 94% of the ones found) |
+| Their bases (last 12 months + forming) that we also find — all four sets, 736 bases | 92% |
+| …found **and starting on exactly the same day** (tuning / hold-out / set 3 / set 4) | 81% overall: 81% / 87% / 74% / 82% of all their bases |
+| Bases we show that they don't (same 736) | 329 — the price of the looser higher-low rule that reproduces their inner bases |
 | Pivot price exactly the same, on matched bases | 98–99% |
 | Base depth exactly the same | 96% |
 | Tightening / dry-up / up-down volume to the hundredth | 89% / 86% / 88% |

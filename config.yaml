@@ -66,7 +66,7 @@ bases:
   confirm_skip_line: base      # (every day of the base counts here; for young bases poke days are left out)
   confirm_skip_pct: 2.0        # (confirm_skip_mode: pct — the old rule: at least this % above the pivot)
   inner_needs_higher_low: true  # an inner base's lows must stay above the low its outer base made before it
-  higher_low_tolerance_pct: 2  # ...allowing a shakeout this far under it
+  higher_low_tolerance_pct: 5  # ...allowing a shakeout this far under it (5 reproduces BananaPatterns' inner bases best)
   higher_low_basis: close      # measure that low on closes (close) or intraday lows (low)
   peak_lookback: 2             # a pivot close must top the close before it
   # how the base measures are computed (matched to BananaPatterns' numbers)
@@ -88,7 +88,8 @@ bases:
   followthrough_pct: 1.0       # ...by this %, else it only raises the lid (0.75–1% best on all four reference sets)
   zigzag_pct: 4
   zigzag_atr_mult: 2.0                # swing size used to count contractions inside a base
-  count_reset: sma200          # a close under the 200-day SMA resets the base count to B1
+  count_reset: sma200          # closes under the 200-day SMA reset the base count to B1...
+  count_reset_closes: 2        # ...this many in a row (one stray close under it does not)
   failed_poke_sessions: 10     # a breakout that closes back inside within N sessions
   history_sessions: 1300       # bases / breakouts kept for charts and "earlier bases" (≈ 5 years)
 
