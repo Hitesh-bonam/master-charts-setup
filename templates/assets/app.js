@@ -836,7 +836,7 @@
     }
     const D = Fd.defaults;
     const saved = store.get("bt_opts", {});
-    const o = { ...D, chase_pct: null, be_pct: null, squat_exit: false, from: Fd.dates[Fd.dates_from], to: "", ...saved };
+    const o = { ...D, chase_pct: null, be_pct: null, target_pct: null, hold_sessions: null, squat_exit: false, from: Fd.dates[Fd.dates_from], to: "", ...saved };
     const sel = (id, opts, v) => `<select id="${id}">${opts.map(([val, t]) => `<option value="${val}" ${String(val) === String(v ?? "") ? "selected" : ""}>${t}</option>`).join("")}</select>`;
     $("#bt").outerHTML = `<div class="bt-grid"><form class="card bt-form" id="btf" onsubmit="return false">
       <label>Entry ${sel("o-entry", [["breakout", "As it breaks out (at the pivot)"], ["next_open", "Next morning's open after a close above"]], o.entry)}</label>
@@ -845,6 +845,8 @@
       <label>Sell on a close below ${sel("o-line", [["", "No line exit"]].concat(Fd.lines.map((l) => [l, l.toUpperCase().replace(/(\D+)(\d+)/, "$1 $2")])), o.line)}</label>
       <label>…sell at ${sel("o-lx", [["next_open", "the next open"], ["close", "that close"]], o.line_exit)}</label>
       <label>Break-even stop after a close up ${sel("o-be", [["", "Off"]].concat(Fd.be.map((b) => [b, b + "%"])), o.be_pct)}</label>
+      <label>Take profit at ${sel("o-tgt", [["", "No target"]].concat((Fd.targets || []).map((t) => [t, "+" + t + "%"])), o.target_pct)}</label>
+      <label>Sell after holding ${sel("o-hold", [["", "No time limit"]].concat((Fd.holds || []).map((h) => [h, h + " sessions"])), o.hold_sessions)}</label>
       <label class="chk"><input type="checkbox" id="o-sq" ${o.squat_exit ? "checked" : ""}> Sell if the breakout day closes back under the pivot (squat)</label>
       <label>Cost per order (brokerage + taxes + slippage), % <input type="number" step="0.05" id="o-cost" value="${o.cost_pct}"></label>
       <label>Starting capital ₹ <input type="number" step="10000" id="o-cap" value="${o.capital}"></label>
@@ -856,20 +858,22 @@
       <label>From <input type="date" id="o-from" value="${o.from || ""}"></label>
       <label>To <input type="date" id="o-to" value="${o.to || ""}"></label>
       <div class="row"><button class="btn primary" id="o-run">Run backtest</button><button class="btn" id="o-reset">Defaults</button></div>
+      <div class="row"><button class="btn" id="o-cmp" type="button">Compare all screens with these settings</button></div>
       <details><summary class="muted">How this backtest works</summary><div class="tiny" style="color:var(--ink)">
         <p>Daily prices. Every breakout is judged with only what was known the day before it: the base and the stock had to pass the screen that day.</p>
         <p><b>Entry.</b> "As it breaks out" buys at the pivot when the day's high crosses it, or at the open if the stock gaps above. "Next morning's open" buys after a close above the pivot (squat days are not bought). Several pivots crossed the same day count as one trade, at the lowest pivot.</p>
         <p><b>Stop</b> is a resting order X% under the entry: fills at the stop, or the open if the stock gaps below. On the entry day the stop is not hit if the stock closed above its open.</p>
         <p><b>Line exit:</b> a close below the moving average sells next morning (or at that close). The line only counts after the price has closed above it.</p>
         <p><b>Break-even:</b> once a close is X% above entry, the stop moves up to the entry price.</p>
+        <p><b>Take profit:</b> a resting sell X% above entry, live from the day after entry; it fills at the target, or at the open if the stock gaps above it. If a stop and the target are both touched the same day, the stop counts (the safe assumption). <b>Time limit:</b> sell at the close N sessions after entry.</p>
         <p>Circuit-locked days (one price all day) allow no entry and no exit. At most N positions; when more breakouts arrive than slots, highest RS first, then the most liquid. One position per stock. Size = risk ÷ stop distance, capped by the per-position cap, cash on hand and the turnover cap. Sale money is usable the next day. Costs are charged on every buy and sell. Open trades are valued at the last close. Equity is marked at month ends.</p>
-        <p class="muted">Survivorship: delisted stocks are not in the data, which flatters results somewhat. Past results don't promise future ones.</p></div></details>
+        <p class="muted">Delisted and suspended NSE stocks are included up to their last trading day, so the results are not flattered by survivors only. Past results don't promise future ones.</p></div></details>
     </form><div id="bt-out"></div></div>`;
     const read = () => {
       const v = (id) => $(id).value;
       const num = (id) => (v(id) === "" ? null : +v(id));
       return { entry: v("#o-entry"), chase_pct: num("#o-chase"), stop_pct: num("#o-stop"), line: v("#o-line") || null, line_exit: v("#o-lx"), be_pct: num("#o-be"),
-        squat_exit: $("#o-sq").checked, cost_pct: +v("#o-cost"), capital: +v("#o-cap"), positions: Math.max(1, +v("#o-pos")), sizing: v("#o-size"),
+        target_pct: num("#o-tgt"), hold_sessions: num("#o-hold"), squat_exit: $("#o-sq").checked, cost_pct: +v("#o-cost"), capital: +v("#o-cap"), positions: Math.max(1, +v("#o-pos")), sizing: v("#o-size"),
         risk_pct: +v("#o-risk"), cap_pct: +v("#o-capp"), turnover_pct: num("#o-turn"), from: v("#o-from"), to: v("#o-to") };
     };
     const runIt = () => {
@@ -881,6 +885,24 @@
       renderBT(res, Fd, opt, performance.now() - t0);
     };
     $("#o-run").onclick = runIt;
+    $("#o-cmp").onclick = async () => {
+      const opt = read();
+      if (!opt.stop_pct && !opt.line) { $("#bt-out").innerHTML = `<p class="neg">Pick a stop, a line exit, or both — otherwise trades never close.</p>`; return; }
+      const out = $("#bt-out");
+      const rows = [];
+      for (const [name, v] of presets) {
+        out.innerHTML = `<p class="muted">Loading and running ${esc(name)} (${rows.length + 1} of ${presets.length})…</p>`;
+        try {
+          if (!S.bt[v.slug]) S.bt[v.slug] = await getJSON(`data/backtest/${v.slug}.json`);
+        } catch (e) { continue; }
+        const r = BT.run(S.bt[v.slug], opt);
+        rows.push({ name, slug: v.slug, mult: r.multiple, cagr: r.cagr, dd: r.maxdd, trades: r.trades, win: r.win, gain: r.avgGain, loss: r.avgLoss,
+          pf: r.pf, exp: r.stats.expectancy });
+      }
+      out.innerHTML = `<h2>All screens, same settings</h2><div id="cmp"></div><p class="muted tiny">Click a screen to open its full backtest. Run backtest shows the current screen again.</p>`;
+      sortableTable($("#cmp"), [["name", "Screen"], ["mult", "Multiple"], ["cagr", "CAGR"], ["dd", "Max DD"], ["trades", "Trades"], ["win", "Won"], ["gain", "Avg gain"], ["loss", "Avg loss"], ["pf", "Profit factor"], ["exp", "Per trade"]], rows,
+        (k, v, r) => (k === "name" ? `<a href="#/backtest?s=${r.slug}">${esc(v)}</a>` : k === "mult" ? n2(v, 2) + "×" : k === "trades" ? v.toLocaleString() : k === "win" ? n2(v, 0) + "%" : k === "pf" ? (v ? n2(v, 2) : "—") : `<span class="${cls(v)}">${pct(v)}</span>`));
+    };
     $("#o-reset").onclick = () => { try { localStorage.removeItem("bp_bt_opts"); } catch (e) { /* */ } backtestPage(q); };
     runIt();
   }
@@ -893,7 +915,14 @@
         ${stat(res.trades.toLocaleString(), "Trades (" + res.open + " open)")}${stat(n2(res.win, 0) + "%", "Won")}${stat(pct(res.avgGain), "Average gain", "pos")}${stat(pct(res.avgLoss), "Average loss", "neg")}
       </div>
       <p class="muted tiny">₹${Math.round(o.capital).toLocaleString("en-IN")} → ₹${Math.round(res.final).toLocaleString("en-IN")} · ${res.candidates.toLocaleString()} breakouts considered · average hold ${Math.round(res.avgDays)} sessions · ran in ${Math.round(ms)} ms</p>
+      <div class="stats">
+        ${stat(pct(res.stats.expectancy), "Average per trade", cls(res.stats.expectancy))}${stat(pct(res.stats.median), "Median trade", cls(res.stats.median))}${stat(res.stats.payoff ? n2(res.stats.payoff, 2) + "×" : "—", "Win size ÷ loss size")}${stat(res.stats.maxLoseStreak, "Longest losing streak")}
+        ${stat(pct(res.stats.best), "Best trade", "pos")}${stat(pct(res.stats.worst), "Worst trade", "neg")}${stat(Math.round(res.stats.avgWinDays), "Sessions held, winners")}${stat(Math.round(res.stats.avgLossDays), "Sessions held, losers")}
+      </div>
       <div class="card mcard tall" style="margin:14px 0"><h3>Equity vs Nifty 500 (log scale)</h3><canvas id="eq"></canvas></div>
+      <div class="card mcard" style="margin:14px 0"><h3>Drawdown from the peak (month-end)</h3><canvas id="ddc"></canvas></div>
+      <div class="bt-two"><div><h2>How trades ended</h2><div id="why"></div></div>
+        <div><h2>Spread of returns</h2><div id="hist" class="hist"></div></div></div>
       <h2>Year by year</h2><div id="yrs"></div>
       <h2>Trades <span class="muted tiny">newest first</span></h2><div id="trd"></div>`;
     const xs = res.curve.map((c) => c[0]);
@@ -908,6 +937,15 @@
       const bs = prevY ? Fd.bench[prevY] : Fd.bench[bm[0]], be = Fd.bench[bm[bm.length - 1]];
       return { y, ret: (v.end / v.start - 1) * 100, bench: bs && be ? (be / bs - 1) * 100 : null, end: v.end };
     });
+    BChart.lines($("#ddc"), res.stats.dd.map((d) => d[0]), [{ name: "Drawdown", v: res.stats.dd.map((d) => d[1]), color: "#dc2626", width: 1.5 }],
+      { fmt: (t) => t.toFixed(0) + "%" });
+    const WHY = { stop: "Stop loss", line: "Below the line", breakeven: "Break-even stop", target: "Took profit", time: "Time limit", squat: "Squat", end: "End of data" };
+    const whys = Object.entries(res.stats.byWhy).map(([k, b]) => ({ why: WHY[k] || k, n: b.n, share: b.n / Math.max(1, res.trades) * 100, avg: b.sum / b.n, win: b.win / b.n * 100, days: b.days / b.n }));
+    sortableTable($("#why"), [["why", "Exit"], ["n", "Trades"], ["share", "Share"], ["avg", "Average"], ["win", "Won"], ["days", "Sessions"]], whys,
+      (k, v) => (k === "why" ? esc(v) : k === "n" ? v.toLocaleString() : k === "share" || k === "win" ? n2(v, 0) + "%" : k === "days" ? Math.round(v) : `<span class="${cls(v)}">${pct(v)}</span>`));
+    const hmax = Math.max(1, ...res.stats.hist.map((h) => h.n));
+    const hlab = (h) => (h.lo === -Infinity ? `under ${h.hi}%` : h.hi === Infinity ? `${h.lo}% +` : `${h.lo}% to ${h.hi}%`);
+    $("#hist").innerHTML = res.stats.hist.map((h) => `<div class="hrow"><span class="hl">${hlab(h)}</span><span class="hb ${h.hi <= 0 ? "neg-bg" : "pos-bg"}" style="width:${(h.n / hmax * 100).toFixed(1)}%"></span><span class="hn">${h.n}</span></div>`).join("");
     sortableTable($("#yrs"), [["y", "Year"], ["ret", "Strategy"], ["bench", "Nifty 500"], ["end", "Equity at year end"]], yrs,
       (k, v) => (k === "y" ? v : k === "end" ? "₹" + Math.round(v).toLocaleString("en-IN") : `<span class="${cls(v)}">${pct(v)}</span>`));
     const trades = res.trades_list.slice(0, 600).map((t) => ({ sym: t.sym, in: Fd.dates[t.g], out: t.xg === null ? "open" : Fd.dates[Math.min(t.xg, Fd.dates.length - 1)],

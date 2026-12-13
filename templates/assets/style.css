@@ -139,6 +139,14 @@ table.t td.num, table.t th.num { text-align: right; }
 .bt-form label.chk input { width: auto; margin-top: 2px; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .stat { padding: 12px; } .stat b { font-size: 20px; display: block; } .stat span { color: var(--muted); font-size: 12px; }
+.stats + .stats { margin-top: 10px; }
+.bt-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.hist { padding: 12px; background: var(--card, transparent); border: 1px solid var(--line, #e5e7eb); border-radius: 10px; }
+.hrow { display: grid; grid-template-columns: 96px 1fr 44px; gap: 8px; align-items: center; font-size: 12px; margin: 5px 0; }
+.hrow .hl { color: var(--muted); text-align: right; } .hrow .hn { color: var(--muted); }
+.hrow .hb { height: 14px; border-radius: 3px; min-width: 2px; }
+.pos-bg { background: var(--up); } .neg-bg { background: var(--down); }
+@media (max-width: 800px) { .bt-two { grid-template-columns: 1fr; } }
 .learn { max-width: 860px; } .learn p, .learn li { color: var(--ink); } .learn code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
 
 @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } .feed { position: static; max-height: 380px; } .bt-grid { grid-template-columns: 1fr; } .bt-form { position: static; } }

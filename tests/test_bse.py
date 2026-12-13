@@ -83,3 +83,18 @@ def test_bse_only_daily_update_adds_newly_liquid_stock(monkeypatch, tmp_path):
     d = pd.read_parquet(tmp_path / "only.parquet")
     assert (d["symbol"] == "KEPT").sum() == 12
     assert (d["symbol"] == "NEWBIE").sum() == 2     # kept from the day after it qualified; Yahoo fills the rest
+
+
+def test_band_breaks_adjusts_impossible_bse_moves():
+    import numpy as np
+    import pandas as pd
+    from scanner.bse import _band_breaks
+    d = pd.bdate_range("2022-07-18", periods=5).values
+    o = np.array([240.0, 245.0, 255.0, 17.45, 19.2])
+    c = np.array([243.25, 249.55, 248.25, 17.45, 19.2])     # a 1:14 split nobody listed
+    f = _band_breaks(d, o, c)
+    adj = c * f
+    assert abs(adj[2] - 17.45) < 1e-9 and f[3] == 1 and f[4] == 1
+    assert np.all(np.abs(np.diff(adj) / adj[:-1]) < 0.3)
+    gap = pd.DatetimeIndex(list(d[:3]) + [pd.Timestamp("2022-12-01"), pd.Timestamp("2022-12-02")]).values
+    assert np.all(_band_breaks(gap, o, c) == 1)            # after a long suspension: left alone

@@ -65,6 +65,13 @@ After that, nothing else is needed. The workflow runs every weekday at **16:30 I
 re-run at 19:00 IST (GitHub sometimes starts scheduled runs 10–30 minutes late). It does nothing on market
 holidays, which it detects because neither NSE nor Yahoo has a bar for that day.
 
+**If something goes wrong.** Before publishing, `python -m scanner.health` checks the new build:
+prices no more than 6 days old, at least 1,000 stocks, 90%+ of them with a bar for the latest day,
+no broken closes, no duplicate bars, no backtest without trades, and no sudden drop in the
+stock count (more than 15% fewer than last time). If any check fails, nothing is published (the site
+keeps the last good version) and the workflow opens a GitHub issue labelled `daily-run-failed`, which
+GitHub emails to you. The next good run closes it. The limits are in `config.yaml` under `health:`.
+
 ### How the data stays up to date
 
 | what | how often | source |
@@ -84,7 +91,9 @@ holidays, which it detects because neither NSE nor Yahoo has a bar for that day.
 The daily price cache (~85 MB) and the website data (~100 MB of charts) change every day. Committing them
 would grow the repository by gigabytes a year. Instead:
 
-- The prices live in the free **Actions cache**. If it is ever cleared, the next run just downloads them again.
+- The prices live in the free **Actions cache**, packed into one folder. The files that go in it are listed in
+  `.github/cache-files.txt`, so adding one doesn't invalidate the cache. A run with the cache takes a few
+  minutes. If the cache is ever cleared, the next run downloads everything again (about 30 minutes).
 - The website is published straight to **Pages** from the workflow.
 
 Only small files are committed under `data/`: the stock list, metadata, daily stage snapshots for the feed
@@ -150,8 +159,10 @@ Useful flags:
   - *Climbing*: still holding.
   - *Played out*: a close 8% under the pivot, or under the 50-day line after closing above it. You can change this on the site.
 - **Backtest**: breakouts are judged with only the data known the day before. Stops, moving-average exits,
-  break-even stops, circuit-locked days, max positions, RS-first priority, risk sizing, a turnover cap
-  and costs are all modelled. The full rules are on the Backtest page.
+  break-even stops, profit targets, time limits, circuit-locked days, max positions, RS-first priority,
+  risk sizing, a turnover cap and costs are all modelled. The page shows the equity curve against the
+  Nifty 500, drawdowns, year by year, how trades ended, the spread of returns, streaks and hold times,
+  and can run the same settings on every screen side by side. The full rules are on the Backtest page.
 
 ## 4. Tune it
 
@@ -181,6 +192,7 @@ scanner/
   market.py      breadth, rotation, indices
   backtest.py    candidate trades + every exit option + portfolio simulator
   build_site.py  templates/ -> docs/
+  health.py      checks a new build before it is published
   run.py         the daily pipeline
   debug.py       inspect a few stocks
 templates/       index.html + assets (app.js, chart.js, backtest.js, style.css)
@@ -196,8 +208,8 @@ Checked in Dec 2026 against numbers copied from BananaPatterns' own pages (files
 | what | match |
 |---|---|
 | Their bases (last 12 months + forming) that we also find — 37 stocks used for tuning | 85% |
-| …same, on 24 stocks never used for tuning | 91% |
-| …found **and starting on exactly the same day** (tuning / hold-out) | 75% / 86% of all their bases (89% / 94% of the ones found) |
+| …same, on 66 stocks never used for tuning (three later sets of 24, 21 and 21) | 93% / 82% / 84% |
+| …found **and starting on exactly the same day**: tuning / hold-out / set 3 / set 4 | 77% / 87% / 69% / 78% of all their bases (90% / 94% / 85% / 94% of the ones found) |
 | Pivot price exactly the same, on matched bases | 98–99% |
 | Base depth exactly the same | 96% |
 | Tightening / dry-up / up-down volume to the hundredth | 89% / 86% / 88% |
@@ -218,7 +230,7 @@ on is down to whether a slot was free that day.
 Re-run the checks any time:
 
 ```powershell
-python -m scanner.compare_starts -v                           # base start days, both stock sets
+python -m scanner.compare_starts -v                           # base start days, all four stock sets
 python -m scanner.compare_bp tests/bp_reference_tables.json   # bases, measures
 python -m scanner.diagnose_bp tests/bp_reference_tables.json  # why each missed base is missed
 python -m scanner.compare_lists                               # stage lists

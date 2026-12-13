@@ -15,6 +15,9 @@ HOW IT WORKS (the same rules the website's interactive backtest uses)
 * Line exit: a close below the chosen moving average sells at the next open (or at that close).
   The line only counts once the price has closed above it after entry.
 * Break-even stop (optional): once a close is X% above entry, the stop moves up to the entry.
+* Profit target (optional): a resting sell X% above entry, from the day after entry (the entry
+  day's high may come before the buy). Fills at the target, or at the open if it gaps above.
+* Time limit (optional): sell at the close N sessions after entry (or the next day that trades).
 * Circuit-locked days (open = high = low = close) allow no entry and no exit.
 * Portfolio: at most N positions, highest RS first (then the most liquid). One position per
   stock. Size = risk % of equity ÷ stop distance, capped at Cap % of equity, the cash on hand
@@ -83,6 +86,27 @@ def _be_exit(o, h, l, c, e: int, entry: float, g_pct: float, last: int):
     return None
 
 
+def _target_exit(o, h, l, c, e: int, entry: float, t_pct: float, last: int):
+    """Resting sell t% above entry, live from the day after entry."""
+    T = entry * (1 + t_pct / 100)
+    for i in range(e + 1, last + 1):
+        if h[i] == l[i]:
+            continue
+        if o[i] >= T:
+            return i, o[i]
+        if h[i] >= T:
+            return i, T
+    return None
+
+
+def _hold_exit(o, h, l, c, e: int, n: int, last: int):
+    """Sell at the close n sessions after entry (the next day that trades if that one is locked)."""
+    i = e + n
+    while i <= last and h[i] == l[i]:
+        i += 1
+    return (i, c[i]) if i <= last else None
+
+
 def _line_exit(o, h, l, c, ma, e: int, last: int):
     """Close under the line after having closed above it (from the entry day on).
     Returns (day of that close, that close, next open) — next open skips circuit-locked days."""
@@ -125,6 +149,14 @@ def trade_paths(arr: dict, e: int, entry: float, pivot: float, cfg: dict) -> dic
     for g in bt["breakeven_pct"]:
         x = _be_exit(o, h, l, c, e, entry, g, cap)
         out["B"].append([x[0] - e, pct(x[1])] if x else None)
+    out["T"] = []
+    for k in bt.get("targets_pct", []):
+        x = _target_exit(o, h, l, c, e, entry, k, cap)
+        out["T"].append([x[0] - e, pct(x[1])] if x else None)
+    out["H"] = []
+    for k in bt.get("hold_sessions", []):
+        x = _hold_exit(o, h, l, c, e, int(k), cap)
+        out["H"].append([x[0] - e, pct(x[1])] if x else None)
     # squat exit: the entry day closed back under the pivot -> out at that close
     out["Q"] = [0, pct(c[e])] if c[e] < pivot else None
     # the trade's end of data (open trades are valued at the last close)
@@ -242,8 +274,16 @@ def _exit_of(t: dict, opt: dict, cfg: dict):
         i = bt["breakeven_pct"].index(opt["be_pct"])
         if P["B"][i]:
             cands.append((P["B"][i][0], P["B"][i][1], "breakeven", 1))
+    if opt.get("target_pct") is not None and P.get("T"):
+        i = bt["targets_pct"].index(opt["target_pct"])
+        if P["T"][i]:
+            cands.append((P["T"][i][0], P["T"][i][1], "target", 1.5))   # same day as a stop: the stop counts
     if opt.get("squat_exit") and P.get("Q"):
         cands.append((P["Q"][0], P["Q"][1], "squat", 3))
+    if opt.get("hold_sessions") is not None and P.get("H"):
+        i = bt["hold_sessions"].index(opt["hold_sessions"])
+        if P["H"][i]:
+            cands.append((P["H"][i][0], P["H"][i][1], "time", 4))
     for off, px, why, pri in sorted(cands, key=lambda x: (x[0], x[3])):
         if off <= best[0]:
             best = (off, px, why)
@@ -380,13 +420,13 @@ def simulate(cands: list[dict], dates: pd.DatetimeIndex, cfg: dict, opt: dict | 
 # writing the site files
 # ---------------------------------------------------------------------------
 def pack(cands: list[dict], syms: list[str]) -> list:
-    """Compact rows: [symIdx, g, pivot, entry, gap, rs, turn, S, L, B, Q, E, M]."""
+    """Compact rows: [symIdx, g, pivot, entry, gap, rs, turn, S, L, B, Q, E, M, T, H]."""
     idx = {s: i for i, s in enumerate(syms)}
     rows = []
     for t in cands:
         P = t["paths"]
         rows.append([idx[t["sym"]], t["g"], t["pivot"], t["entry"], t["gap"], t["rs"], t["turn"],
-                     P["S"], P["L"], P["B"], P["Q"], P["E"], P["M"]])
+                     P["S"], P["L"], P["B"], P["Q"], P["E"], P["M"], P.get("T", []), P.get("H", [])])
     return rows
 
 
@@ -407,6 +447,7 @@ def write_files(all_cands: list[dict], dates: pd.DatetimeIndex, bench: pd.Series
             "dates": [d.strftime("%Y-%m-%d") for d in dates],
             "syms": syms,
             "stops": cfg["backtest"]["stops_pct"], "lines": _ma_lines(cfg), "be": cfg["backtest"]["breakeven_pct"],
+            "targets": cfg["backtest"].get("targets_pct", []), "holds": cfg["backtest"].get("hold_sessions", []),
             "bo": pack([t for t in cands if t["style"] == "bo"], syms),
             "no": pack([t for t in cands if t["style"] == "no"], syms),
             "bench": bench_m, "defaults": cfg["backtest"]["defaults"],

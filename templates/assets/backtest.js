@@ -5,7 +5,9 @@
      B[k]  = [off, px%]            break-even stop after +be[k]%
      Q     = [0, close%]           squat on the entry day
      E     = [off, close%]         last bar available
-     M     = [[off, close%] ...]   month-end marks                                       */
+     M     = [[off, close%] ...]   month-end marks
+     T[k]  = [off, px%]            profit target k% above entry (from the day after entry)
+     H[k]  = [off, close%]         close k sessions after entry (time limit)              */
 (function () {
   "use strict";
 
@@ -29,7 +31,16 @@
       const k = F.be.indexOf(+o.be_pct);
       if (k >= 0 && r[9][k]) c.push({ off: r[9][k][0], px: r[9][k][1], why: "breakeven", pri: 1 });
     }
+    const has = (v) => v !== null && v !== undefined && v !== "";
+    if (has(o.target_pct) && r[13]) {
+      const k = (F.targets || []).indexOf(+o.target_pct);
+      if (k >= 0 && r[13][k]) c.push({ off: r[13][k][0], px: r[13][k][1], why: "target", pri: 1.5 });   // same day as a stop: the stop counts
+    }
     if (o.squat_exit && r[10]) c.push({ off: r[10][0], px: r[10][1], why: "squat", pri: 3 });
+    if (has(o.hold_sessions) && r[14]) {
+      const k = (F.holds || []).indexOf(+o.hold_sessions);
+      if (k >= 0 && r[14][k]) c.push({ off: r[14][k][0], px: r[14][k][1], why: "time", pri: 4 });
+    }
     c.sort((a, b) => a.off - b.off || a.pri - b.pri);
     if (c.length && c[0].off <= best.off) best = c[0];
     return best;
@@ -134,8 +145,34 @@
       years_tbl[y].end = v;
       prevV = v;
     }
+    // trade statistics
+    const rets = closed.map((t) => t.ret).sort((a, b) => a - b);
+    const median = rets.length ? (rets.length % 2 ? rets[(rets.length - 1) >> 1] : (rets[rets.length / 2 - 1] + rets[rets.length / 2]) / 2) : 0;
+    let streak = 0, maxLoseStreak = 0, wStreak = 0, maxWinStreak = 0;
+    for (const t of closed.slice().sort((a, b) => a.xg - b.xg || a.g - b.g)) {
+      if (t.ret > 0) { wStreak++; streak = 0; } else { streak++; wStreak = 0; }
+      maxLoseStreak = Math.max(maxLoseStreak, streak); maxWinStreak = Math.max(maxWinStreak, wStreak);
+    }
+    const byWhy = {};
+    for (const t of closed) {
+      const b = byWhy[t.why] || (byWhy[t.why] = { n: 0, sum: 0, win: 0, days: 0 });
+      b.n++; b.sum += t.ret; b.win += t.ret > 0 ? 1 : 0; b.days += t.days;
+    }
+    const edges = [-Infinity, -10, -5, 0, 5, 10, 20, 50, 100, Infinity];
+    const hist = edges.slice(0, -1).map((lo, i) => ({ lo, hi: edges[i + 1], n: 0 }));
+    for (const x of rets) { const b = hist.find((h) => x >= h.lo && x < h.hi); if (b) b.n++; }
+    let peak2 = -Infinity;
+    const dd = curve.map(([m, v]) => { peak2 = Math.max(peak2, v); return [m, (v / peak2 - 1) * 100]; });
+    const winRate = wins.length / Math.max(1, closed.length);
+    const stats = {
+      expectancy: closed.length ? closed.reduce((s, t) => s + t.ret, 0) / closed.length : 0, median,
+      best: rets.length ? rets[rets.length - 1] : 0, worst: rets.length ? rets[0] : 0, maxLoseStreak, maxWinStreak,
+      payoff: avg(losses) ? Math.abs(avg(wins) / avg(losses)) : null, winRate,
+      byWhy, hist, dd, avgWinDays: wins.length ? wins.reduce((s, t) => s + t.days, 0) / wins.length : 0,
+      avgLossDays: losses.length ? losses.reduce((s, t) => s + t.days, 0) / losses.length : 0,
+    };
     return {
-      final: finalEq, multiple: mult, cagr: (Math.pow(mult, 1 / years) - 1) * 100, trades: closed.length,
+      stats, final: finalEq, multiple: mult, cagr: (Math.pow(mult, 1 / years) - 1) * 100, trades: closed.length,
       open: done.length - closed.length, win: wins.length / Math.max(1, closed.length) * 100,
       avgGain: avg(wins), avgLoss: avg(losses), pf: gl > 0 ? gp / gl : null, maxdd: mdd * 100,
       avgDays: closed.length ? closed.reduce((s, t) => s + t.days, 0) / closed.length : 0,

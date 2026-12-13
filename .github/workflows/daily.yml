@@ -20,6 +20,7 @@ permissions:
   contents: write     # commit the small files under data/
   pages: write        # publish the website
   id-token: write
+  issues: write       # open an issue when a daily run fails
 
 concurrency:
   group: daily-scan
@@ -45,10 +46,20 @@ jobs:
       - name: Unit tests
         run: python -m pytest -q
 
-      # Prices (~100 MB) and the backtest files live in the Actions cache, not in git,
-      # so the repository stays small. If the cache is ever evicted the next run
-      # simply downloads the full history again (about 5 minutes).
+      # Prices (~250 MB) and the backtest files live in the Actions cache, not in git, so the
+      # repository stays small. They travel as one folder (.cache-bundle) listed in
+      # .github/cache-files.txt: adding a file to that list keeps the old cache usable
+      # (GitHub ties a cache to its exact path list, so a changed list used to mean a full re-download).
       - name: Restore price cache
+        id: bundle
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache-bundle
+          key: bundle-${{ github.run_id }}
+          restore-keys: bundle-
+
+      - name: Restore price cache (older layout, used once)
+        if: steps.bundle.outputs.cache-matched-key == ''
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -68,6 +79,11 @@ jobs:
           key: prices-${{ github.run_id }}
           restore-keys: prices-
 
+      - name: Unpack price cache
+        run: |
+          if [ -d .cache-bundle ]; then cp -a .cache-bundle/. . && rm -rf .cache-bundle; fi
+          ls -la data | head -40
+
       - name: Scan
         run: |
           ARGS="--backtest ${{ inputs.backtest || 'auto' }}"
@@ -79,25 +95,25 @@ jobs:
         run: |
           if [ -f docs/index.html ] && [ -f docs/data/results.json ]; then echo "built=true" >> "$GITHUB_OUTPUT"; else echo "built=false" >> "$GITHUB_OUTPUT"; fi
 
+      - name: Pack price cache
+        if: steps.check.outputs.built == 'true'
+        run: |
+          rm -rf .cache-bundle && mkdir .cache-bundle
+          while read -r f; do [ -n "$f" ] && [ -e "$f" ] && cp -a --parents "$f" .cache-bundle/; done < .github/cache-files.txt
+          du -sh .cache-bundle
+
       - name: Save price cache
         if: steps.check.outputs.built == 'true'
         uses: actions/cache/save@v4
         with:
-          path: |
-            data/prices.parquet
-            data/bse.parquet
-            data/bse_days.json
-            data/bse_codes.json
-            data/bse_code_symbols.json
-            data/bse_only.parquet
-            data/bse_only.json
-            data/bse_splits.json
-            data/split_checks.json
-            data/listing_gaps.json
-            data/special_sessions.json
-            data/nse_delisted.parquet
-            docs/data/backtest
-          key: prices-${{ github.run_id }}
+          path: .cache-bundle
+          key: bundle-${{ github.run_id }}
+
+      # Stale prices, a collapsed stock list or an empty backtest stop the publish (the live site
+      # keeps yesterday's version) and open an issue below.
+      - name: Health check
+        if: steps.check.outputs.built == 'true'
+        run: python -m scanner.health
 
       - name: Commit data (stock list, metadata, daily snapshots)
         if: steps.check.outputs.built == 'true'
@@ -126,3 +142,31 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Close the failed-run issue (this run worked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for n in $(gh issue list --label daily-run-failed --state open --json number --jq '.[].number' 2>/dev/null); do
+            gh issue close "$n" --comment "Fixed: the run of $(date -u +%Y-%m-%d) published the site."
+          done
+
+  alert:
+    needs: [scan, deploy]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open (or update) an issue about the failed run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create daily-run-failed --color B60205 --description "The daily scan failed" 2>/dev/null || true
+          n=$(gh issue list --label daily-run-failed --state open --json number --jq '.[0].number')
+          msg="The daily scan failed on $(date -u '+%Y-%m-%d %H:%M UTC'). The live site still shows the last good build. Log: $RUN_URL"
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$msg"; else
+            gh issue create --title "Daily scan failed" --label daily-run-failed --body "$msg
+
+          Close this issue once a run succeeds again."; fi

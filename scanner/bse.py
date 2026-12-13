@@ -388,6 +388,7 @@ def only_bars() -> tuple[pd.DataFrame, dict]:
         g = g.sort_values("date")
         c = g["close"].to_numpy(float)
         adj = _adj_factors(g["date"].values, c, g["prev"].to_numpy(float), (splits or {}).get(s_))
+        adj = adj * _band_breaks(g["date"].values, g["open"].to_numpy(float) * adj, c * adj)
         out.append(pd.DataFrame({"date": g["date"].values, "symbol": s_, "open": g["open"].values * adj,
                                  "high": g["high"].values * adj, "low": g["low"].values * adj, "close": c * adj,
                                  "volume": g["volume"].values / adj}))
@@ -484,6 +485,22 @@ def _adj_factors(dates: np.ndarray, close: np.ndarray, prev: np.ndarray, splits,
     rr = prev[1:] / close[:-1]
     bad = np.isfinite(rr) & (rr > 0) & (np.abs(rr - 1) > 0.2)
     step[:-1][bad] = rr[bad]
+    return np.cumprod(step[::-1])[::-1]
+
+
+def _band_breaks(dates: np.ndarray, o: np.ndarray, c: np.ndarray, down: float = 0.3, up: float = 0.4,
+                 max_gap_days: int = 10) -> np.ndarray:
+    """Extra multiplier for one-day moves no BSE price band allows (BSE-only stocks trade in 2–20% bands):
+    a split or bonus the split list missed. The history before it is scaled by (that day's open ÷ the
+    close before), so the day keeps only its own intraday move. Moves after a long suspension are left alone."""
+    dates = pd.DatetimeIndex(dates)
+    step = np.ones(len(c))
+    for t in range(1, len(c)):
+        if not (c[t - 1] > 0 and o[t] > 0) or (dates[t] - dates[t - 1]).days > max_gap_days:
+            continue
+        r = c[t] / c[t - 1] - 1
+        if r < -down or r > up:
+            step[t - 1] = o[t] / c[t - 1]
     return np.cumprod(step[::-1])[::-1]
 
 

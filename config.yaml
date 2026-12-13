@@ -85,7 +85,7 @@ bases:
   tie_moves_start: true        # a close equal to the top lid moves that base's start to the later day
   tie_is_poke: true            # ...and, like a poke, its high does not count in a young base's line
   followthrough_sessions: 5    # an old base's breakout that holds must also close higher within 5 sessions...
-  followthrough_pct: 0.5       # ...by this %, else it only raises the lid
+  followthrough_pct: 1.0       # ...by this %, else it only raises the lid (0.75–1% best on all four reference sets)
   zigzag_pct: 4
   zigzag_atr_mult: 2.0                # swing size used to count contractions inside a base
   count_reset: sma200          # a close under the 200-day SMA resets the base count to B1
@@ -182,6 +182,8 @@ backtest:
   stops_pct: [4, 5, 6, 7, 8, 10, 12, 15, 20]
   lines: [sma10, sma20, sma50, sma100, sma150, sma200, ema10, ema21, ema50]
   breakeven_pct: [5, 10, 15, 20]
+  targets_pct: [10, 15, 20, 25, 30, 50, 100]   # profit-target options on the site
+  hold_sessions: [5, 10, 20, 40, 60, 120, 250]  # time-limit options (sessions after entry)
   max_hold_sessions: 1250      # safety cap (≈ 5 years) for "stop only" exits
   defaults:                    # the settings the site opens with (BananaPatterns' house rules)
     entry: breakout            # breakout | next_open
