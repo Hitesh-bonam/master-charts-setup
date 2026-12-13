@@ -621,6 +621,7 @@
       <div class="row sp-ctl">
         <div class="seg" id="mas">${["sma10", "sma20", "ema21", "sma50", "sma150", "sma200"].map((m) => `<button data-m="${m}">${m.replace("sma", "MA ").replace("ema", "EMA ")}</button>`).join("")}</div>
         <label class="tiny"><input type="checkbox" id="rsl"> RS line</label>
+        <label class="tiny"><input type="checkbox" id="anns"> Announcements</label>
         <label class="tiny"><input type="checkbox" id="bss" checked> Bases</label><label class="tiny"><input type="checkbox" id="cons" checked> Contractions</label><label class="tiny"><input type="checkbox" id="logs"> Log</label>
         <span class="tiny muted"><span style="color:var(--squat)">○</span> squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout</span>
         <span style="flex:1"></span>
@@ -631,6 +632,7 @@
         <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>
       <div class="sp-tabs" id="sp-tabs">${[["bc", "Base characteristics"], ["sm", "Stock measures"], ["peers", "Peers"]].map(([k, t]) => `<button data-t="${k}">${t}</button>`).join("")}</div>
       <div id="sp-tab"></div>
+      <h3 style="margin:18px 0 8px">Announcements <span class="muted tiny" id="sp-ann-n"></span></h3><div id="sp-ann"></div>
       <div class="card" style="margin-top:16px"><h3 style="padding:12px 14px 0">On each screen</h3><table class="t">${stRows}</table></div>`;
 
     // notes (kept in this browser)
@@ -720,6 +722,14 @@
     $$("#mas button").forEach((b) => (b.onclick = () => {
       b.classList.toggle("on"); opts.lines = $$("#mas button.on").map((x) => x.dataset.m); store.set("biglines", opts.lines); draw();
     }));
+    const myAnn = (await annData()).filter((x) => x.sym === r.s && x.kind !== "bm");
+    $("#sp-ann-n").textContent = myAnn.length ? `${myAnn.length} in the last 45 days, newest first` : "";
+    $("#sp-ann").innerHTML = myAnn.length ? `<div class="card an-card">${myAnn.map(annLine).join("")}</div>` : `<p class="muted">No filings in the last 45 days.</p>`;
+    const annSet = new Set(myAnn.map((x) => x.t.slice(0, 10)));
+    $("#anns").checked = store.get("biganns", true);
+    opts.annDates = $("#anns").checked ? annSet : null;
+    $("#anns").onchange = (e) => { store.set("biganns", e.target.checked); opts.annDates = e.target.checked ? annSet : null; draw(); };
+    draw();
 
     // ---------------- tabs under the chart
     const yearAgo = S.R.cal[Math.max(0, S.R.cal.length - 253)];
@@ -1180,6 +1190,21 @@
       (k, v) => (k === "sym" ? `<a href="#/stock/${encodeURIComponent(v)}">${esc(v)}</a>` : k === "ret" ? `<span class="${cls(v)}">${pct(v)}</span>` : k === "entry" || k === "exit" ? (v === null ? "—" : n2(v)) : esc(v)));
   }
 
+  // ------------------------------------------------------------------ announcements
+  async function annData() {
+    if (!S.ann) { try { S.ann = (await getJSON("data/announcements.json")).items || []; } catch (e) { S.ann = []; } }
+    return S.ann;
+  }
+  const ANN_CATS = ["Results", "Order wins", "New capacity", "Deals", "Fundraising & payouts", "Red flags & legal", "Management", "Shareholding & ratings", "Board meetings", "Others"];
+  const annWhen = (t) => {
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    const d = t.slice(0, 10), hm = t.slice(11, 16);
+    const [h, m] = hm.split(":").map(Number);
+    const tm = `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+    return [d === today ? "Today" : new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }), tm];
+  };
+  const annLine = (x) => `<div class="an-line"><b>${esc(x.subj || x.cat)}</b> ${esc(x.desc || "")} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">filing ↗</a>` : ""} <span class="muted tiny">· ${esc(annWhen(x.t).join(" "))}</span></div>`;
+
   // ------------------------------------------------------------------ HOME
   const HOME_IDX = [["^NSEI", "Nifty 50"], ["^BSESN", "BSE Sensex"], ["NIFTYMIDCAP150.NS", "Nifty Midcap 150"], ["NIFTYSMLCAP250.NS", "Nifty Smallcap 250"],
     ["NIFTY_MICROCAP250.NS", "Nifty Microcap 250"], ["^CRSLDX", "Nifty 500"], ["^NSEBANK", "Nifty Bank"], ["^INDIAVIX", "India VIX"]];
@@ -1230,7 +1255,7 @@
         <div><span class="lbl">${mood[0]}</span><b class="${mood[1]}">${n2(upP, 0)}%</b><span class="muted tiny">of stocks up</span></div>
         <div><span class="lbl">Industries up</span><b>${indUp}</b><span class="muted tiny">of ${inds.length}</span></div>
         <div><a href="#breakouts" class="lbl">Breakouts</a><b>${bo1.length}</b><span class="muted tiny">on ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} · ${bo5.length} in 5 sessions · ${bo21.length} in 21</span></div>
-        <div><a href="#/s" class="lbl">Screens</a><b>${Object.keys(S.R.screens).length}</b><span class="muted tiny">open the stage lists</span></div>
+        <div><a href="#filings" class="lbl">Filings that matter</a><b id="h-fn">—</b><span class="muted tiny" id="h-fs">company announcements</span></div>
       </section>
 
       <div class="h-head"><h2>Indices</h2><div class="seg" id="h-ir">${[[21, "1 month"], [63, "3 months"], [126, "6 months"], [252, "1 year"]].map(([v, t]) => `<button data-v="${v}" class="${v === range ? "on" : ""}">${t}</button>`).join("")}</div></div>
@@ -1269,6 +1294,14 @@
         <div class="row"><div class="seg" id="h-bp">${[[1, "Today"], [5, "This week"], [21, "This month"]].map(([v, t]) => `<button data-v="${v}" class="${v === store.get("home_bp", 1) ? "on" : ""}">${t}</button>`).join("")}</div>
         <div class="seg" id="h-bg">${[["screen", "By screen"], ["ind", "By industry"], ["mcap", "By market cap"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_bg", "screen") ? "on" : ""}">${t}</button>`).join("")}</div></div></div>
       <div id="h-bo"></div>
+
+      <div class="h-head" id="filings"><h2>Filings that matter <span class="muted" id="h-fn2"></span></h2>
+        <div class="row"><span class="pill" id="h-rf">Results filed —</span><span class="pill" id="h-rd">Results due today —</span>
+        <label class="tiny"><input type="checkbox" id="h-fw" ${store.get("home_fw", false) ? "checked" : ""}> Watchlist only</label>
+        <label class="tiny"><input type="checkbox" id="h-fall" ${store.get("home_fall", false) ? "checked" : ""}> Include routine filings</label></div></div>
+      <div class="seg h-fc" id="h-fc"></div>
+      <div id="h-fl"></div>
+      <p class="muted tiny">From NSE's public announcements feed, read every 15 minutes on weekdays. Each line is the exchange's own description of the filing; open "filing" for the document.</p>
     </div>`;
 
     // index cards
@@ -1366,6 +1399,45 @@
     $$("#h-bp button").forEach((b) => (b.onclick = () => { store.set("home_bp", +b.dataset.v); homePage(q); }));
     $$("#h-bg button").forEach((b) => (b.onclick = () => { store.set("home_bg", b.dataset.k); homePage(q); }));
     if (q && q.get("b")) $("#breakouts").scrollIntoView();
+
+    // filings that matter
+    const ann = await annData();
+    const lastClose = asof + "T15:30";
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    const incl = store.get("home_fall", false), onlyWl = store.get("home_fw", false);
+    const pool = ann.filter((x) => x.kind !== "bm" && (incl || x.matter) && (!onlyWl || wl().includes(x.sym)));
+    const since = pool.filter((x) => x.t >= lastClose);
+    $("#h-fn").textContent = since.length;
+    $("#h-fs").textContent = `after ${new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" })} close`;
+    $("#h-fn2").textContent = pool.length;
+    $("#h-rf").textContent = `Results filed ${ann.filter((x) => x.kind === "res" && x.t >= lastClose).length}`;
+    $("#h-rd").textContent = `Results due today ${ann.filter((x) => x.kind === "bm" && x.meet === today).length}`;
+    let fc = store.get("home_fc", "since");
+    const counts = { since: since.length, all: pool.length };
+    for (const c of ANN_CATS) counts[c] = pool.filter((x) => x.cat === c).length;
+    $("#h-fc").innerHTML = [["since", `Since ${new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" })} 3:30 pm`], ["all", "All"], ...ANN_CATS.filter((c) => counts[c]).map((c) => [c, c])]
+      .map(([k, t]) => `<button data-k="${esc(k)}" class="${k === fc ? "on" : ""}">${esc(t)} <span class="muted">${counts[k] || 0}</span></button>`).join("");
+    const drawF = () => {
+      const list = fc === "since" ? since : fc === "all" ? pool : pool.filter((x) => x.cat === fc);
+      const by = new Map();
+      for (const x of list) { const k = x.sym || x.co; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+      const rows = [...by.values()];
+      const lim = drawF.all ? rows.length : 60;
+      $("#h-fl").innerHTML = rows.length ? `<div class="card" style="overflow:auto"><table class="t h-ft"><thead><tr><th>Stock</th><th>Filed</th><th>What it says</th><th class="num">1D</th></tr></thead><tbody>
+        ${rows.slice(0, lim).map((xs) => { const x = xs[0], r = S.bySym[x.sym]; const [d, tm] = annWhen(x.t); return `<tr>
+          <td>${r ? `${star(r.s)} <a href="#/stock/${encodeURIComponent(r.s)}"><b>${esc(r.n)}</b></a><div class="muted tiny">${esc(r.s)}${r.ind ? " · " + esc(r.ind) : ""}</div>` : `<b>${esc(x.co)}</b><div class="muted tiny">${esc(x.sym || "not in the universe")}</div>`}</td>
+          <td class="tiny"><b>${esc(d)}</b><div class="muted">${esc(tm)}</div></td>
+          <td class="an-what">${xs.map(annLine).join("")}</td>
+          <td class="num ${cls(r && r.chg)}">${r ? pct(r.chg, 2) : "—"}</td></tr>`; }).join("")}</tbody></table></div>
+        ${rows.length > lim ? `<button class="btn small" id="h-fmore" style="margin-top:8px">Show all ${rows.length}</button>` : ""}`
+        : `<p class="muted">No filings ${fc === "since" ? "since the last close" : "here"} yet. The feed fills in as NSE publishes them.</p>`;
+      const m = $("#h-fmore"); if (m) m.onclick = () => { drawF.all = true; drawF(); };
+    };
+    drawF();
+    $$("#h-fc button").forEach((b) => (b.onclick = () => { fc = b.dataset.k; store.set("home_fc", fc); $$("#h-fc button").forEach((x) => x.classList.toggle("on", x === b)); drawF.all = false; drawF(); }));
+    $("#h-fw").onchange = (e) => { store.set("home_fw", e.target.checked); homePage(q); };
+    $("#h-fall").onchange = (e) => { store.set("home_fall", e.target.checked); homePage(q); };
+    if (location.hash.includes("filings") || (q && q.get("f"))) $("#filings").scrollIntoView();
   }
   // ------------------------------------------------------------------ LEARN
   function learnPage() {

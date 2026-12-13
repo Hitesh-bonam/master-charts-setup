@@ -189,6 +189,17 @@
       }
     }
 
+    // ---- days with a company announcement: a small "A" under the candle
+    if (opts.annDates && opts.annDates.size && d.dates) {
+      ctx.font = "700 9px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (let i = i0; i <= i1; i++) {
+        if (!opts.annDates.has(d.dates[i])) continue;
+        const x = tx(i), y = Math.min(padT + priceH - 7, ty(d.l[i]) + 12);
+        ctx.fillStyle = css("--ma4", "#f59e0b"); ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.fillText("A", x, y + 0.5);
+      }
+    }
+
     // ---- RS line (stock ÷ Nifty 500), drawn in the lower part of the price pane
     if (opts.rs && opts.rs.length === N) {
       const seg = opts.rs.slice(i0, i1 + 1).filter((x) => x !== null && isFinite(x));

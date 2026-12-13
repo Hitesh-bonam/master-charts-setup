@@ -290,3 +290,12 @@ table.t.compact td, table.t.compact th { padding: 6px 7px; font-size: 12.5px; }
 @media (max-width: 700px) { .sp-peer { grid-template-columns: 36px 1fr 56px; } .sp-peer .pill, .sp-peer > span:last-child { display: none; } }
 
 .nav { flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+
+/* announcements */
+.h-fc { flex-wrap: wrap; margin-bottom: 10px; }
+.h-ft td { vertical-align: top; white-space: normal; }
+.h-ft td:first-child { min-width: 180px; } .h-ft td:nth-child(2) { white-space: nowrap; }
+.an-what { max-width: 760px; }
+.an-line { margin: 2px 0 6px; line-height: 1.45; }
+.an-line b { margin-right: 4px; }
+.an-card { padding: 10px 14px; }

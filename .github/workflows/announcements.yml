@@ -1,0 +1,37 @@
+name: Announcements
+
+# NSE's public announcements feed only holds the latest few dozen filings, so read it often and keep
+# everything in data/announcements.json. The daily scan shows the last two weeks of it on the site.
+on:
+  schedule:
+    - cron: "*/15 3-17 * * 1-5"    # every 15 minutes, 08:30-23:00 IST on weekdays
+    - cron: "0 */2 * * 0,6"        # every 2 hours on weekends (filings still come in)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: announcements
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet requests pyyaml
+      - run: python -m scanner.announcements
+      - name: Save new filings
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/announcements.json
+          if git diff --cached --quiet; then echo "no new filings"; exit 0; fi
+          git commit -m "Announcements $(date -u +%Y-%m-%dT%H:%M)"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && exit 0; sleep 5; done
+          exit 1

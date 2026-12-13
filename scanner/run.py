@@ -382,6 +382,12 @@ def main(argv=None):
     else:
         bench = pd.Series(np.nan, index=dates)
     _json(out / "breadth.json", breadth)
+    try:
+        from . import announcements as ann_mod
+        ann_mod.merge(ann_mod.fetch())
+        _json(out / "announcements.json", ann_mod.site_payload())
+    except Exception as e:
+        log.warning("announcements skipped: %s", e)
     syms = [r["s"] for r in rows]
     rets = {s: [_r(g_rets.get(k, {}).get(s)) for k in ("r1w", "r1m", "r3m")] for s in syms}
     _json(out / "market.json", {"asof": asof, "indices": indices, "industries": ind_groups, "sectors": sec_groups,

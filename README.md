@@ -4,13 +4,21 @@ A free screener that runs itself. It finds **bases** — volatility contraction 
 (VCP), blue-sky bases at all-time highs, multi-year breakouts and IPO bases — in every stock
 listed on the NSE, every trading day. It publishes a website with:
 
+- **Home**: the day at a glance — market mood, industries up, breakouts, filings that matter; 8 index
+  cards (Nifty 50, Sensex, Midcap 150, Smallcap 250, Microcap 250, Nifty 500, Nifty Bank, India VIX);
+  breadth cards with 20-session bars; leaders and laggards by industry, sector and sector index (1D, 1W, 1M, 3M);
+  today's breakouts grouped by screen, industry or market cap; and company filings by category.
 - **Screens**:
   - Stage tiles: *Forming*, *Fresh breakout*, *Climbing*, *Played out*.
   - A "what changed" feed written in plain English.
   - Cards with a chart showing the bases, the pivot line and the marks for squats, failed pokes and shakeouts.
   - Filters, 10 ways to sort, list and "breakup" views.
   - Your own screens: edit any rule and save it in your browser.
-- **Stock pages** with a large interactive chart, every open base and every breakout of the last year.
+- **Stock pages** with a large interactive chart (daily, weekly or monthly candles, zoom and pan buttons, full screen,
+  RS line, announcement marks), notes kept in your browser, "walk the list" through a screen, and three tabs:
+  *Base characteristics* (every live and forming base and the last year's breakouts side by side; pick the rows; tap
+  a base to mark it on the chart), *Stock measures* (each measure with the stock's rank and the median in its industry
+  and sector) and *Peers* (the industry ranked by RS).
 - **Market**:
   - Breadth: % above moving averages, new highs and lows, confirmed uptrend, near all-time highs, breakouts and squats.
   - Industry rotation and the strength map.
@@ -81,6 +89,7 @@ GitHub emails to you. The next good run closes it. The limits are in `config.yam
 | New listings (IPOs, new SME/main-board stocks) | every run | NSE's equity list; full history from Yahoo, then screened like any other stock |
 | Splits and bonuses | every run | spotted when NSE's previous close disagrees with ours; that stock's history is re-downloaded already adjusted. Splits Yahoo itself left unadjusted (a −80% day) are fixed from NSE's own move that day |
 | BSE traded value and BSE prices | every trading day | BSE's daily file (free). Turnover = NSE + BSE, as BananaPatterns measures it; a stock's years on BSE before it listed on NSE are charted from BSE |
+| Company announcements | every 15 minutes on weekdays, every 2 hours at weekends | NSE's public announcements, results and board-meeting RSS feeds (`.github/workflows/announcements.yml`, kept in `data/announcements.json`; the site shows the last 45 days) |
 | BSE-only stocks (not on NSE) | every trading day | BSE's daily file; a BSE-only stock is added once its 20-day median turnover reaches ₹1 cr (history from Yahoo's BSE quote) |
 | Sector, industry, share count (market cap) | new stocks at once, others monthly | Yahoo |
 | Index members, price bands | every run | NSE / niftyindices.com |
@@ -192,6 +201,7 @@ scanner/
   stages.py      stages per screen
   changes.py     "what changed" feed + daily snapshots (60 days kept)
   market.py      breadth, rotation, indices
+  announcements.py  company filings from NSE's public RSS feeds
   backtest.py    candidate trades + every exit option + portfolio simulator
   build_site.py  templates/ -> docs/
   health.py      checks a new build before it is published
@@ -255,7 +265,7 @@ The rules are all in `config.yaml` under `bases:`.
   NSE itself. Yahoo sometimes serves the newest day with blank prices; the scanner never lets a blank bar
   overwrite a good one and fills the gap from NSE.
 - Delisted stocks are not in the data, so backtests are a little optimistic (survivorship bias).
-- Earnings dates are not shown: there is no reliable free source for NSE.
+- Filings are shown with NSE's own one-line description; there is no free source of written summaries.
 - Phase 2 ideas: earnings table, NSE announcements, breakout-by-breakout backtest statistics per stock.
 
 Educational use only — not investment advice.
