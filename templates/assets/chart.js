@@ -177,6 +177,33 @@
       }
     }
 
+    // ---- the base picked in the table under the chart
+    if (opts.mark) {
+      const b = opts.mark;
+      if (!(b.b < i0 || b.a > i1)) {
+        const x1 = tx(Math.max(b.a, i0 - 1)) - bw / 2, x2 = tx(Math.min(b.b, i1 + 1)) + bw / 2;
+        const y1 = ty(b.p), y2 = ty(b.lo);
+        ctx.globalAlpha = 0.16; ctx.fillStyle = css("--ma1", "#2563eb"); ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+        ctx.globalAlpha = 1; ctx.strokeStyle = css("--ma1", "#2563eb"); ctx.lineWidth = 2;
+        ctx.strokeRect(Math.round(x1) + 0.5, Math.round(y1) + 0.5, Math.round(x2 - x1), Math.round(y2 - y1));
+      }
+    }
+
+    // ---- RS line (stock ÷ Nifty 500), drawn in the lower part of the price pane
+    if (opts.rs && opts.rs.length === N) {
+      const seg = opts.rs.slice(i0, i1 + 1).filter((x) => x !== null && isFinite(x));
+      if (seg.length > 2) {
+        const lo = Math.min(...seg), hi = Math.max(...seg), top = padT + priceH * 0.72, h = priceH * 0.26;
+        const ry = (v) => top + h - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * h;
+        ctx.strokeStyle = css("--ma3", "#db2777"); ctx.lineWidth = 1.3; ctx.beginPath();
+        let on = false;
+        for (let i = i0; i <= i1; i++) { const v = opts.rs[i]; if (v === null || !isFinite(v)) continue; const x = tx(i), y = ry(v); on ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true; }
+        ctx.stroke();
+        ctx.font = "600 10px Inter, system-ui, sans-serif"; ctx.fillStyle = css("--ma3", "#db2777"); ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+        ctx.fillText("RS line", padL + 4, top + 2);
+      }
+    }
+
     // ---- contractions (zigzag)
     if (opts.showCons && d.cons) {
       ctx.strokeStyle = col.squat; ctx.lineWidth = 1.2;
@@ -381,6 +408,14 @@
       setView(bars, at + (v.end - at) * bars / v.bars);
     }, { passive: false });
     canvas.addEventListener("dblclick", () => setView(opts.bars, N - 1));
+    canvas._nav = (what) => {
+      const v = view(N, opts), step = Math.max(1, Math.round(v.bars / 10));
+      if (what === "left") setView(v.bars, v.end - step);
+      else if (what === "right") setView(v.bars, v.end + step);
+      else if (what === "in") setView(v.bars / 1.25, v.end);
+      else if (what === "out") setView(v.bars * 1.25, v.end);
+      else if (what === "last") setView(v.bars, N - 1);
+    };
     canvas.tabIndex = 0;
     canvas.addEventListener("keydown", (ev) => {
       const v = view(N, opts);

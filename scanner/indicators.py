@@ -91,8 +91,10 @@ class Panel:
 
     @cached_property
     def from_high(self) -> pd.DataFrame:
-        """% below the 52-week high (0 = at the high)."""
-        return (self.hi52 - self.close) / self.hi52 * 100
+        """% below the 52-week high close (0 = at the high). BananaPatterns measures it on closes:
+        HDFIRE's 321.55 close is 1.17% under its 325.35 high close, not 5.4% under the 340 intraday high."""
+        hc = self.close.rolling(252, min_periods=1).max()
+        return (hc - self.close) / hc * 100
 
     @cached_property
     def above_low(self) -> pd.DataFrame:

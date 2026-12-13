@@ -372,17 +372,20 @@ def main(argv=None):
         ev["n500"] = idx_prices["close"]["^CRSLDX"].reindex(dates).ffill().to_dict()
     breadth = mk_mod.breadth(p, cfg, cfg["backtest"]["start"], events=ev)
     indices = mk_mod.index_table(idx_prices, p) if len(idx_df) else []
-    ind_groups = mk_mod.groups(rows, "ind", sm_idx, min_size=3)
-    sec_groups = mk_mod.groups(rows, "sec", sm_idx, min_size=3)
-    nind_groups = mk_mod.groups(rows, "nind", sm_idx, min_size=3)
+    g_rets = mk_mod.member_returns(p)
+    ind_groups = mk_mod.groups(rows, "ind", sm_idx, min_size=3, rets=g_rets)
+    sec_groups = mk_mod.groups(rows, "sec", sm_idx, min_size=3, rets=g_rets)
+    nind_groups = mk_mod.groups(rows, "nind", sm_idx, min_size=3, rets=g_rets)
     hist = mk_mod.group_history(p, {g["g"]: g["members"] for g in ind_groups + sec_groups}, start=str(dates[-260].date()))
     if bench_ok := ("^CRSLDX" in idx_prices["close"].columns):
         bench = idx_prices["close"]["^CRSLDX"].reindex(dates).ffill()
     else:
         bench = pd.Series(np.nan, index=dates)
     _json(out / "breadth.json", breadth)
+    syms = [r["s"] for r in rows]
+    rets = {s: [_r(g_rets.get(k, {}).get(s)) for k in ("r1w", "r1m", "r3m")] for s in syms}
     _json(out / "market.json", {"asof": asof, "indices": indices, "industries": ind_groups, "sectors": sec_groups,
-                                "nse_industries": nind_groups, "history": hist})
+                                "nse_industries": nind_groups, "history": hist, "rets": rets})
     for tk in idx_prices["close"].columns:
         sub = idx_df[idx_df["symbol"] == tk].sort_values("date").tail(int(cfg["site"].get("chart_sessions", 520)))
         if len(sub) < 30:

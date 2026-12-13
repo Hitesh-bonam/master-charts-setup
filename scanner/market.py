@@ -38,6 +38,8 @@ def breadth(p: Panel, cfg: dict, start: str, events: dict | None = None) -> dict
     out = {"n": univ.sum(axis=1)}
     out["up"] = pct(c > pc)
     out["down"] = pct(c < pc)
+    out["aboveOpen"] = pct(c > p.open)
+    out["belowOpen"] = pct(c < p.open)
     for ma in BREADTH_MAS:
         out[ma] = pct(c > p.line(ma))
     hi_prev = p.high.rolling(252, min_periods=126).max().shift(1)
@@ -116,7 +118,18 @@ def index_table(idx_prices: dict[str, pd.DataFrame], p: Panel) -> list[dict]:
     return rows
 
 
-def groups(rows: list[dict], key: str, sm_idx: dict, min_size: int = 3) -> list[dict]:
+def member_returns(p: Panel) -> dict[str, dict]:
+    """Each stock's 1-week / 1-month / 3-month return, % (for group tables)."""
+    c = p.close.ffill()
+    last = c.iloc[-1]
+    out = {}
+    for k, n in (("r1w", 5), ("r1m", 21), ("r3m", 63)):
+        if len(c) > n:
+            out[k] = ((last / c.iloc[-1 - n] - 1) * 100).to_dict()
+    return out
+
+
+def groups(rows: list[dict], key: str, sm_idx: dict, min_size: int = 3, rets: dict | None = None) -> list[dict]:
     """Industry / sector rotation: median RS and RS change of the liquid members."""
     by: dict[str, list] = {}
     for r in rows:
@@ -134,7 +147,13 @@ def groups(rows: list[dict], key: str, sm_idx: dict, min_size: int = 3) -> list[
         rsv = [x["sm"][sm_idx["rs"]] for x in rs if x["sm"][sm_idx["rs"]] is not None]
         mom = [x["sm"][sm_idx["rsMom"]] for x in rs if x["sm"][sm_idx["rsMom"]] is not None]
         chg = [x["chg"] for x in rs if x.get("chg") is not None]
+        extra = {"up": sum(1 for x in rs if (x.get("chg") or 0) > 0)}
+        for k, ser in (rets or {}).items():
+            v = [ser.get(x["s"]) for x in rs]
+            v = [x for x in v if x is not None and math.isfinite(x)]
+            extra[k] = _r(np.median(v), 2) if v else None
         out.append({
+            **extra,
             "g": g, "n": len(rs), "rs": _r(np.median(rsv), 0) if rsv else None,
             "rsMom": _r(np.median(mom), 1) if mom else None, "chg": _r(np.median(chg), 2) if chg else None,
             "sector": rs[0].get("sec") if key == "ind" else None,

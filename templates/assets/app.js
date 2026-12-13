@@ -69,7 +69,7 @@
   const n2 = (x, d = 2) => (x === null || x === undefined || Number.isNaN(x) ? "—" : (+x).toFixed(d));
   const pct = (x, d = 1, plus = true) => (x === null || x === undefined ? "—" : `${plus && x > 0 ? "+" : ""}${(+x).toFixed(d)}%`);
   const inr = (x) => (x === null || x === undefined ? "—" : "₹" + (+x).toLocaleString("en-IN", { maximumFractionDigits: x >= 1000 ? 0 : 2, minimumFractionDigits: x >= 1000 ? 0 : 2 }));
-  const crore = (x) => (x === null || x === undefined ? "—" : x >= 100000 ? "₹" + (x / 100000).toFixed(2) + "L cr" : "₹" + Math.round(x).toLocaleString("en-IN") + " cr");
+  const crore = (x) => (x === null || x === undefined ? "—" : x >= 100000 ? "₹" + (x / 100000).toFixed(2).replace(/\.?0+$/, "") + "L cr" : x >= 1000 ? "₹" + (x / 1000).toFixed(2).replace(/\.?0+$/, "") + "K cr" : "₹" + Math.round(x).toLocaleString("en-IN") + " cr");
   const cls = (x) => (x > 0 ? "pos" : x < 0 ? "neg" : "");
   const info = (k, extra) => `<i class="i" data-tip="${esc(extra || tipOf(k))}">i</i>`;
   const label = (types, num, wk) => [types && types.length ? types.join("+") : null, num ? "B" + num : null, Math.round(wk) + "w"].filter(Boolean).join(" · ");
@@ -421,6 +421,7 @@
     });
     const key = (SORTS[sort] || SORTS.pivot)[1];
     items.sort((a, b) => key(a) - key(b));
+    try { sessionStorage.setItem("bp_walk", JSON.stringify({ name: `${name} · ${STAGE_NAME[stage]}`, syms: items.map((x) => x.r.s) })); } catch (e) { /* */ }
     const pivotOf = (sym) => { const x = items.find((y) => y.r.s === sym); return x ? (x.stage === "forming" ? x.M.pivot : x.ep.pivot) : null; };
 
     const list = $("#list");
@@ -561,7 +562,7 @@
       $("#se-add").onchange = (e) => { if (e.target.value) { rules[e.target.value] = [null, null]; draw(); } };
       $("#se-cancel").onclick = () => (box.innerHTML = "");
       const del = $("#se-del");
-      if (del) del.onclick = () => { const all = store.get("screens", {}); delete all[name]; store.set("screens", all); go("#/"); };
+      if (del) del.onclick = () => { const all = store.get("screens", {}); delete all[name]; store.set("screens", all); go("#/s"); };
       $("#se-save").onclick = () => {
         const nm = $("#se-name").value.trim();
         if (!nm) { $("#se-name").focus(); return; }
@@ -586,74 +587,281 @@
         <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(sym)}" target="_blank" rel="noopener">Open on TradingView ↗</a></p>`;
       return;
     }
+    if (!S.market) { try { S.market = await getJSON("data/market.json"); } catch (e) { S.market = {}; } }
     const rule = playedRule();
     const scr = allScreens();
+    const SM = r.SM;
+    const walk = (() => { try { return JSON.parse(sessionStorage.getItem("bp_walk") || "null"); } catch (e) { return null; } })();
+    const wi = walk ? walk.syms.indexOf(sym) : -1;
     const stRows = Object.entries(scr).map(([k, sc]) => {
       const st = stageOf(r, sc, rule);
       return `<tr><td><a href="#/s/${sc.slug}">${esc(k)}</a></td><td>${st.length ? st.map((x) => `<span class="pill" style="background:var(--${x.stage});color:#fff">${STAGE_NAME[x.stage]}</span> ${esc(x.stage === "forming" ? x.base.label : x.ep.label)}${x.why ? " — " + esc(x.why) : ""}`).join("<br>") : '<span class="muted">—</span>'}</td></tr>`;
     }).join("");
-    const SM = r.SM;
+    const notes = store.get("notes", {});
     app().innerHTML = `
-      <div class="stock-top"><div><h1>${star(r.s)} ${esc(r.s)} <span class="muted" style="font-weight:400;font-size:15px">${esc(r.n)}</span></h1>
+      <div class="stock-top"><div>
+        <h1>${star(r.s)} ${esc(r.n)} <span class="muted sp-sym">${esc(r.s)}</span>
+          <a class="pill" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}" target="_blank" rel="noopener">NSE ↗</a>
+          <a class="pill" href="https://www.bseindia.com/" target="_blank" rel="noopener">BSE ↗</a>
+          <button class="pill sp-notes" id="notes-btn">${notes[r.s] ? "Notes ✎" : "Notes"}</button>
+          ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${esc(r.band)}${/^\d/.test(r.band) ? "%" : ""}${r.ser === "BE" ? " · T2T" : ""}</span>` : ""}</h1>
         <div class="muted">${esc(r.sec || "")}${r.ind ? " · " + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div></div>
-        <div style="text-align:right"><b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">${pct(r.chg, 2)}</span>
-        <div class="muted tiny">O ${n2(r.o)} H ${n2(r.h)} L ${n2(r.l)} · Vol ${r.v.toLocaleString("en-IN")} (${n2(r.rv, 1)}× median) · ₹${n2(r.t1)} cr traded</div></div></div>
-      <div class="row" style="margin:8px 0">
-        <div class="seg" id="rng">${["Fit", "1M", "3M", "6M", "YTD", "1Y", "18M", "3Y", "5Y", "Max"].map((t) => `<button data-r="${t}" class="${t === "1Y" ? "on" : ""}">${t}</button>`).join("")}</div>
-        <div class="seg" id="mas">${["sma10", "sma20", "ema21", "sma50", "sma150", "sma200"].map((m) => `<button data-m="${m}" class="${["sma50", "sma200"].includes(m) ? "on" : ""}">${m.toUpperCase()}</button>`).join("")}</div>
-        <label class="tiny"><input type="checkbox" id="bss" checked> bases</label><label class="tiny"><input type="checkbox" id="cons" checked> contractions</label><label class="tiny"><input type="checkbox" id="logs"> log</label>
+        <div style="text-align:right"><b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">(${pct(r.chg, 2)})</span>
+          <div class="muted tiny">mcap ${crore(SM.mcap)} · as of ${esc(S.R.asof)}</div>
+          <div class="muted tiny">O ${n2(r.o)} H ${n2(r.h)} L ${n2(r.l)} · Vol ${r.v.toLocaleString("en-IN")} (${n2(r.rv, 1)}× median) · ₹${n2(r.t1)} cr traded</div></div></div>
+      <div id="notes-box"></div>
+      ${wi >= 0 ? `<div class="row walk"><span class="muted tiny">Walking <b>${esc(walk.name)}</b>: ${wi + 1} of ${walk.syms.length}</span>
+        <button class="btn small" id="walk-p" ${wi === 0 ? "disabled" : ""}>‹ Previous</button><button class="btn small" id="walk-n" ${wi === walk.syms.length - 1 ? "disabled" : ""}>Next ›</button></div>` : ""}
+      <div class="row sp-ctl">
+        <div class="seg" id="rng">${["Fit", "1W", "1M", "3M", "6M", "YTD", "12M", "18M", "3Y", "5Y", "Max"].map((t) => `<button data-r="${t}">${t}</button>`).join("")}</div>
+        <div class="seg" id="tfm">${[["D", "Daily"], ["W", "Weekly"], ["M", "Monthly"]].map(([k, t]) => `<button data-k="${k}">${t}</button>`).join("")}</div>
+        <div class="seg" id="navb">${[["out", "−", "Zoom out"], ["in", "+", "Zoom in"], ["left", "←", "Back in time"], ["right", "→", "Forward in time"], ["last", "⇥", "Latest bar"]].map(([k, t, tip]) => `<button data-n="${k}" title="${tip}">${t}</button>`).join("")}</div>
+        <button class="btn small" id="fs" title="Full screen">⤢</button>
+      </div>
+      <div class="row sp-ctl">
+        <div class="seg" id="mas">${["sma10", "sma20", "ema21", "sma50", "sma150", "sma200"].map((m) => `<button data-m="${m}">${m.replace("sma", "MA ").replace("ema", "EMA ")}</button>`).join("")}</div>
+        <label class="tiny"><input type="checkbox" id="rsl"> RS line</label>
+        <label class="tiny"><input type="checkbox" id="bss" checked> Bases</label><label class="tiny"><input type="checkbox" id="cons" checked> Contractions</label><label class="tiny"><input type="checkbox" id="logs"> Log</label>
+        <span class="tiny muted"><span style="color:var(--squat)">○</span> squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout</span>
+        <span style="flex:1"></span>
         <a class="btn small" href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(r.s)}" target="_blank" rel="noopener">TradingView ↗</a>
-        <a class="btn small" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}" target="_blank" rel="noopener">NSE ↗</a>
         <a class="btn small" href="https://www.screener.in/company/${encodeURIComponent(r.s)}/" target="_blank" rel="noopener">Screener.in ↗</a>
       </div>
-      <div class="card bigchart"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
-        <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · ○ squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>
-      <div class="grid2" style="margin-top:14px">
-        <div class="card"><h3 style="padding:12px 14px 0">On each screen</h3><table class="t">${stRows}</table></div>
-        <div class="card"><h3 style="padding:12px 14px 0">Stock</h3><div class="kv">${["rs", "rsMom", "vs50", "vs150", "vs200", "fromHigh", "aboveLow", "fromAth", "mcap", "turn", "listedWk", "vol1050", "atr1050", "ud50", "tt"].map((k) =>
-          `<div><span>${labOf(k)}${info(k)}</span><b>${k === "mcap" ? crore(SM[k]) : k === "tt" ? (SM[k] ? "Yes" : "No") : SM[k] ?? "—"}</b></div>`).join("")}
-          <div><span>Price band</span><b>${esc(r.band || "—")}${r.ser === "BE" ? " · T2T" : ""}</b></div><div><span>Listed</span><b>${esc(r.lst || "—")}</b></div></div></div>
-      </div>
-      <h2>Open bases</h2><div id="open"></div>
-      <h2>Breakouts in the last year</h2><div id="bos"></div>`;
-    const fcols = [["label", "Base"], ["start", "Started"], ["pivot", "Pivot"], ["ext", "vs pivot"], ["baseDepth", "Depth"], ["coil", "Tight."], ["dry", "Dry"], ["ud", "U/D"], ["level", "Level"], ["overhead", "Overhead"], ["squats", "Squats"], ["cons", "Contractions"]];
-    sortableTable($("#open"), fcols, r.f.map((f) => ({ label: f.label, start: f.start, pivot: f.M.pivot, ext: f.M.ext, baseDepth: f.M.baseDepth, coil: f.M.coil, dry: f.M.dry, ud: f.M.ud, level: f.M.level, overhead: f.M.overhead, squats: f.M.squats, cons: (f.cons || []).map((d) => d + "%").join(" → ") })),
-      (k, v) => (k === "ext" ? `<span class="${cls(v)}">${pct(v)}</span>` : typeof v === "number" ? n2(v, k === "level" || k === "squats" ? 0 : 2) : esc(v)));
-    sortableTable($("#bos"), [["bo", "Breakout"], ["label", "Base"], ["pivot", "Pivot"], ["vx", "Volume ×"], ["peak", "Peak %"], ["ext", "Now vs pivot"], ["status", "Status"]],
-      r.e.slice().reverse().map((e) => { const off = playedOff(e, rule); return { bo: e.bo, label: e.label, pivot: e.pivot, vx: e.vx, peak: e.peak, ext: e.ext, status: off && off[0] <= e.since ? "Played out: " + playedWhy(e, rule, off) : e.since < S.R.stages.fresh_sessions ? "Fresh" : "Climbing" + (e.fp ? " (failed poke)" : "") }; }),
-      (k, v) => (k === "ext" || k === "peak" ? `<span class="${cls(v)}">${pct(v)}</span>` : typeof v === "number" ? n2(v) : esc(v)));
-    const d = await chartOf(sym);
-    const cv = $("#big");
-    const opts = { bars: 252, lines: store.get("biglines", ["sma50", "sma200"]), pivot: r.f.length ? r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot : null, showCons: true };
-    $$("#mas button").forEach((b) => b.classList.toggle("on", opts.lines.includes(b.dataset.m)));
-    const redraw = () => BChart.draw(cv, d, opts);
-    const N = d.c.length;
-    const span = (t) => {
-      if (t === "Max") return N;
-      if (t === "YTD") { const y = d.dates[N - 1].slice(0, 4); return Math.max(20, N - d.dates.findIndex((x) => x && x.startsWith(y))); }
-      if (t === "Fit") {   // from the start of the oldest open base, with a little room
-        const open = (d.bases || []).filter((b) => b.forming).map((b) => b.a);
-        return open.length ? Math.min(N, Math.max(40, Math.round((N - Math.min(...open)) * 1.08))) : 252;
-      }
-      return { "1M": 21, "3M": 63, "6M": 126, "1Y": 252, "18M": 378, "3Y": 756, "5Y": 1260 }[t];
-    };
-    const tf = store.get("bigrange", "1Y");
-    opts.bars = span(tf);
-    $$("#rng button").forEach((x) => x.classList.toggle("on", x.dataset.r === tf));
-    redraw();
-    BChart.attachHover(cv, d, opts, $("#ctip"), () => $$("#rng button").forEach((x) => x.classList.toggle("on", false)));
-    $$("#rng button").forEach((b) => (b.onclick = () => {
-      opts.bars = span(b.dataset.r); opts.end = null; store.set("bigrange", b.dataset.r);
-      $$("#rng button").forEach((x) => x.classList.toggle("on", x === b)); redraw();
-    }));
-    $("#bss").onchange = (e) => { opts.showBases = e.target.checked; redraw(); };
-    $$("#mas button").forEach((b) => (b.onclick = () => {
-      b.classList.toggle("on"); opts.lines = $$("#mas button.on").map((x) => x.dataset.m); store.set("biglines", opts.lines); redraw();
-    }));
-    $("#cons").onchange = (e) => { opts.showCons = e.target.checked; redraw(); };
-    $("#logs").onchange = (e) => { opts.log = e.target.checked; redraw(); };
-  }
+      <div class="card bigchart" id="bigcard"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
+        <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>
+      <div class="sp-tabs" id="sp-tabs">${[["bc", "Base characteristics"], ["sm", "Stock measures"], ["peers", "Peers"]].map(([k, t]) => `<button data-t="${k}">${t}</button>`).join("")}</div>
+      <div id="sp-tab"></div>
+      <div class="card" style="margin-top:16px"><h3 style="padding:12px 14px 0">On each screen</h3><table class="t">${stRows}</table></div>`;
 
+    // notes (kept in this browser)
+    $("#notes-btn").onclick = () => {
+      const box = $("#notes-box");
+      if (box.innerHTML) { box.innerHTML = ""; return; }
+      box.innerHTML = `<div class="card editor"><b>Your notes on ${esc(r.s)}</b> <span class="muted tiny">saved in this browser only</span>
+        <textarea id="notes-t" rows="4" style="width:100%;margin-top:6px">${esc(store.get("notes", {})[r.s] || "")}</textarea></div>`;
+      $("#notes-t").oninput = (e) => { const all = store.get("notes", {}); if (e.target.value.trim()) all[r.s] = e.target.value; else delete all[r.s]; store.set("notes", all); $("#notes-btn").textContent = all[r.s] ? "Notes ✎" : "Notes"; };
+      $("#notes-t").focus();
+    };
+    if (wi >= 0) {
+      const p = $("#walk-p"), n = $("#walk-n");
+      if (p) p.onclick = () => go("#/stock/" + encodeURIComponent(walk.syms[wi - 1]));
+      if (n) n.onclick = () => go("#/stock/" + encodeURIComponent(walk.syms[wi + 1]));
+    }
+
+    // chart
+    const D = await chartOf(sym);
+    const cvRef = { cv: $("#big") };
+    const opts = { bars: 252, lines: store.get("biglines", ["sma50", "sma200"]), showCons: true, showBases: true };
+    const pivotNow = r.f.length ? r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot : null;
+    let tfm = store.get("bigtf", "D"), d = D;
+    const agg = (mode) => {
+      const key = "_" + mode;
+      if (D[key]) return D[key];
+      const out = { dates: [], o: [], h: [], l: [], c: [], v: [], bases: [], marks: {}, hv: {}, cons: [], isIdx: D.isIdx };
+      let cur = null;
+      D.c.forEach((c, i) => {
+        const dt = D.dates[i]; if (!dt) return;
+        let k = dt.slice(0, 7);
+        if (mode === "W") { const x = new Date(dt + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); k = x.toISOString().slice(0, 10); }
+        if (cur !== k) { cur = k; out.dates.push(dt); out.o.push(D.o[i]); out.h.push(D.h[i]); out.l.push(D.l[i]); out.c.push(c); out.v.push(D.v[i]); }
+        else { const j = out.c.length - 1; out.h[j] = Math.max(out.h[j], D.h[i]); out.l[j] = Math.min(out.l[j], D.l[i]); out.c[j] = c; out.v[j] += D.v[i]; out.dates[j] = dt; }
+      });
+      return (D[key] = out);
+    };
+    let rsIdx = null;
+    const rsLine = async (dd) => {
+      if (!rsIdx) { try { const ix = await chartOf("IDX_CRSLDX"); rsIdx = {}; ix.dates.forEach((x, i) => (rsIdx[x] = ix.c[i])); } catch (e) { rsIdx = {}; } }
+      return dd.c.map((c, i) => { const b = rsIdx[dd.dates[i]]; return b ? c / b : null; });
+    };
+    const span = (t) => {
+      const N = d.c.length, per = tfm === "W" ? 5 : tfm === "M" ? 21 : 1;
+      if (t === "Max") return N;
+      if (t === "YTD") { const y = d.dates[N - 1].slice(0, 4); return Math.max(tfm === "D" ? 5 : 2, N - d.dates.findIndex((x) => x && x.startsWith(y))); }
+      if (t === "Fit") {
+        const open = (D.bases || []).filter((b) => b.forming).map((b) => b.a);
+        return open.length && tfm === "D" ? Math.min(N, Math.max(40, Math.round((N - Math.min(...open)) * 1.08))) : Math.min(N, Math.round(252 / per));
+      }
+      return Math.max(tfm === "D" ? 5 : 4, Math.min(N, Math.round({ "1W": 5, "1M": 21, "3M": 63, "6M": 126, "12M": 252, "18M": 378, "3Y": 756, "5Y": 1260 }[t] / per)));
+    };
+    let range = store.get("bigrange", "12M");
+    if (range === "1Y") range = "12M";
+    const draw = () => BChart.draw(cvRef.cv, d, opts);
+    const attach = () => {   // a fresh canvas, so listeners bound to the other timeframe's data go away
+      const n = cvRef.cv.cloneNode(false); cvRef.cv.replaceWith(n); cvRef.cv = n;
+      BChart.attachHover(n, d, opts, $("#ctip"), () => $$("#rng button").forEach((x) => x.classList.toggle("on", false)));
+    };
+    const setTf = async (k) => {
+      tfm = k; store.set("bigtf", k);
+      d = k === "D" ? D : agg(k);
+      opts.showBases = k === "D" && $("#bss").checked; opts.showCons = k === "D" && $("#cons").checked;
+      opts.pivot = pivotNow; opts.mark = null; opts.end = null; opts.hover = null;
+      opts.rs = $("#rsl").checked ? await rsLine(d) : null;
+      opts.bars = span(range);
+      $$("#tfm button").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
+      attach();
+      draw();
+    };
+    $$("#mas button").forEach((b) => b.classList.toggle("on", opts.lines.includes(b.dataset.m)));
+    $$("#rng button").forEach((x) => x.classList.toggle("on", x.dataset.r === range));
+    if (store.get("bigrs", false)) $("#rsl").checked = true;
+    await setTf(tfm);
+    $$("#rng button").forEach((b) => (b.onclick = () => {
+      range = b.dataset.r; opts.bars = span(range); opts.end = null; store.set("bigrange", range);
+      $$("#rng button").forEach((x) => x.classList.toggle("on", x === b)); draw();
+    }));
+    $$("#tfm button").forEach((b) => (b.onclick = () => setTf(b.dataset.k)));
+    $$("#navb button").forEach((b) => (b.onclick = () => cvRef.cv._nav && cvRef.cv._nav(b.dataset.n)));
+    $("#fs").onclick = () => { const c = $("#bigcard"); if (document.fullscreenElement) document.exitFullscreen(); else if (c.requestFullscreen) c.requestFullscreen(); };
+    document.onfullscreenchange = () => setTimeout(draw, 120);
+    $("#bss").onchange = (e) => { opts.showBases = e.target.checked && tfm === "D"; draw(); };
+    $("#cons").onchange = (e) => { opts.showCons = e.target.checked && tfm === "D"; draw(); };
+    $("#logs").onchange = (e) => { opts.log = e.target.checked; draw(); };
+    $("#rsl").onchange = async (e) => { opts.rs = e.target.checked ? await rsLine(d) : null; store.set("bigrs", e.target.checked); draw(); };
+    $$("#mas button").forEach((b) => (b.onclick = () => {
+      b.classList.toggle("on"); opts.lines = $$("#mas button.on").map((x) => x.dataset.m); store.set("biglines", opts.lines); draw();
+    }));
+
+    // ---------------- tabs under the chart
+    const yearAgo = S.R.cal[Math.max(0, S.R.cal.length - 253)];
+    const cols = [
+      ...r.f.map((f) => ({ kind: "f", x: f, M: f.M, SMx: SM, pivot: f.M.pivot, bo: null, start: f.start })),
+      ...r.e.filter((e) => e.bo >= yearAgo).map((e) => ({ kind: "e", x: e, M: e.M, SMx: e.SMb, pivot: e.pivot, bo: e.bo, start: e.start })),
+    ].sort((a, b) => ((b.bo || "9999") + b.start).localeCompare((a.bo || "9999") + a.start));
+    cols.forEach((c, i) => (c.no = cols.length - i));
+    const dmy = (s) => (s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "");
+    const BC_ROWS = {
+      pivot: ["Pivot (₹)", "The ceiling the stock had to clear — this base's breakout line.", (c) => "₹" + (+c.pivot).toLocaleString("en-IN", { maximumFractionDigits: 2 })],
+      bo: ["Breakout date", "The day it closed above that ceiling. A base still forming says so.", (c) => (c.bo ? dmy(c.bo) : "still forming")],
+      mcap: ["Market cap", "Company size in ₹ crore, on the breakout day (today for a forming base).", (c) => crore(c.SMx && c.SMx.mcap)],
+      age: ["Base age", "How long it has been pausing (sessions ÷ 5).", (c) => n2(c.M.baseWk, 1).replace(/\.0$/, "") + " wk"],
+      depth: ["Base max depth", "The biggest dip inside the base, from the pivot.", (c) => pct(c.M.baseDepth, 2, false)],
+      coil: ["Tightening (ATR ratio)", "Average true range in the base's 2nd half ÷ its 1st half. Under 1 = the base is tightening.", (c) => n2(c.M.coil) + "×"],
+      dry: ["Volume dry-up", "Volume in the base's 2nd half ÷ 1st half. Under 1 = drying up inside the base.", (c) => n2(c.M.dry) + "×"],
+      ud: ["Up/down volume ratio", "Up-day ÷ down-day volume across the base. Above 1 = buyers heavier.", (c) => n2(c.M.ud) + "×"],
+      label: ["Base label", "Screens it fits · base number · length.", (c) => esc(c.x.label)],
+      level: ["Level", "1 = at the all-time high; 2, 3 … = nested inside a higher base.", (c) => c.M.level ?? "—"],
+      overhead: ["Overhead", "Room up to the next pivot above, %.", (c) => pct(c.M.overhead, 1, false)],
+      squats: ["Squats", "Days whose high crossed the pivot but closed back under.", (c) => c.M.squats ?? "—"],
+      shakeouts: ["Shakeouts", "Dips under the base low that closed back above it.", (c) => c.M.shakeouts ?? "—"],
+      tcount: ["Contractions", "Pullbacks inside the base (zigzag).", (c) => c.M.tcount ?? "—"],
+      tlast: ["Last contraction", "Depth of the latest pullback, %.", (c) => pct(c.M.tlast, 1, false)],
+      dryDepth: ["Dryness depth", "Quietest 3-day volume ÷ the base's median volume.", (c) => n2(c.M.dryDepth)],
+      rs: ["RS rating", "RS on the breakout day (today for a forming base).", (c) => (c.SMx && c.SMx.rs) ?? "—"],
+      vx: ["Breakout volume", "Breakout-day volume ÷ the 20-day median.", (c) => (c.kind === "e" && c.x.vx ? n2(c.x.vx, 1) + "×" : "—")],
+      peak: ["Peak gain", "Highest high since the breakout, vs the pivot.", (c) => (c.kind === "e" ? pct(c.x.peak, 1) : "—")],
+      ext: ["Now vs pivot", "Today's close vs the pivot.", (c) => pct(c.kind === "e" ? c.x.ext : c.M.ext, 1)],
+    };
+    const BC_DEF = ["pivot", "bo", "mcap", "age", "depth", "coil", "dry", "ud"];
+    const pctNA = (v) => (v === null || v === undefined ? "NA" : pct(v, 2));
+    const ret = (s, k) => { const a = (S.market.rets || {})[s]; return a ? a[k] : null; };
+    const SMR = {
+      mcap: ["Mcap", "Company size in ₹ crore.", (x) => x.SM.mcap, (v) => crore(v)],
+      t1: ["1d turnover", "Rupees traded today, NSE + BSE, ₹ crore.", (x) => x.t1, (v) => (v === null || v === undefined ? "NA" : "₹" + n2(v, v < 10 ? 1 : 0) + "cr")],
+      turn: ["Median turnover", "Median daily traded value over 20 sessions, ₹ crore.", (x) => x.SM.turn, (v) => (v === null || v === undefined ? "NA" : "₹" + n2(v, v < 10 ? 1 : 0) + "cr")],
+      rs: ["RS", "Strength against every listed stock, 1–99. 99 = strongest.", (x) => x.SM.rs, (v) => (v ?? "NA")],
+      rsMom: ["RS Δ1m", "Change in the RS rating over a month.", (x) => x.SM.rsMom, (v) => (v ?? "NA")],
+      r1w: ["1w gain", "Price change over the last week (5 sessions).", (x) => ret(x.s, 0), pctNA],
+      r1m: ["1m gain", "Price change over the last month (21 sessions).", (x) => ret(x.s, 1), pctNA],
+      r3m: ["3m gain", "Price change over the last 3 months (63 sessions).", (x) => ret(x.s, 2), pctNA],
+      vs50: ["vs 50-MA", "Close vs the 50-day average, %.", (x) => ((x.SM.listedSess ?? 999) >= 50 ? x.SM.vs50 : null), pctNA],
+      vs150: ["vs 150-MA", "Close vs the 150-day average, %.", (x) => ((x.SM.listedSess ?? 999) >= 150 ? x.SM.vs150 : null), pctNA],
+      vs200: ["vs 200-MA", "Close vs the 200-day average, %.", (x) => ((x.SM.listedSess ?? 999) >= 200 ? x.SM.vs200 : null), pctNA],
+      fromHigh: ["From 52w high", "How far under the 52-week high, %.", (x) => x.SM.fromHigh, (v) => (v === null || v === undefined ? "NA" : n2(v, 2) + "%")],
+      aboveLow: ["Above 52w low", "How far above the 52-week low, %.", (x) => x.SM.aboveLow, pctNA],
+      fromAth: ["Off ATH", "How far under the all-time high close, %.", (x) => x.SM.fromAth, (v) => (v === null || v === undefined ? "NA" : n2(v, 2) + "%")],
+      rv: ["Rel vol", "Today's volume ÷ the 20-day median.", (x) => x.rv, (v) => (v ? n2(v, 1) + "×" : "NA")],
+      vol1050: ["Vol 10/50", "10-day ÷ 50-day average volume.", (x) => x.SM.vol1050, (v) => (v ?? "NA")],
+      atr1050: ["ATR 10/50", "10-day ÷ 50-day average true range.", (x) => x.SM.atr1050, (v) => (v ?? "NA")],
+      ud50: ["U/D vol 50d", "Up-day ÷ down-day volume over 50 sessions.", (x) => x.SM.ud50, (v) => (v ?? "NA")],
+      listedWk: ["Weeks listed", "Weeks since listing.", (x) => x.SM.listedWk, (v) => (v ?? "NA")],
+    };
+    const SM_DEF = ["mcap", "t1", "rs", "r1w", "r1m", "vs50", "vs200", "fromHigh"];
+    const univ = () => store.get("sp_univ", "liquid");
+    const groupRows = (key) => S.rows.filter((x) => x[key] && x[key] === r[key] && (univ() === "all" || x.SM.liquid || x.s === r.s));
+    const median = (a) => { a = a.filter((v) => v !== null && v !== undefined && isFinite(v)).sort((x, y) => x - y); if (!a.length) return null; const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+    const editRows = (box, all, chosen, keyName, done) => {
+      if (box.innerHTML) { box.innerHTML = ""; return; }
+      box.innerHTML = `<div class="card editor sp-rows">${Object.entries(all).map(([k, v]) => `<label class="tiny"><input type="checkbox" data-k="${k}" ${chosen.includes(k) ? "checked" : ""}> ${esc(v[0])}</label>`).join("")}
+        <button class="btn small" id="rows-def">Default rows</button></div>`;
+      $$("input", box).forEach((i) => (i.onchange = () => { const c = $$("input:checked", box).map((x) => x.dataset.k); store.set(keyName, c); done(true); }));
+      $("#rows-def", box).onclick = () => { try { localStorage.removeItem("bp_" + keyName); } catch (e) { /* */ } done(false); };
+    };
+    const ordinal = (n) => n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+    const tabs = {
+      bc(keepEditor) {
+        const chosen = store.get("bc_rows", BC_DEF).filter((k) => BC_ROWS[k]);
+        const el = $("#sp-tab");
+        const ed = keepEditor ? $("#bc-rows") && $("#bc-rows").innerHTML : "";
+        el.innerHTML = `<div class="row sp-tabhead"><button class="btn small" id="bc-edit">Edit rows</button><span style="flex:1"></span><span class="muted tiny">Live and forming bases, and breakouts of the last 12 months</span></div><div id="bc-rows"></div>
+          ${cols.length ? `<div class="card sp-bc" style="overflow:auto"><table class="t sp-tbl"><thead><tr><th></th>${cols.map((c, i) => `<th class="num sp-col" data-i="${i}">Base ${c.no}</th>`).join("")}</tr></thead><tbody>
+          ${chosen.map((k) => `<tr><td>${esc(BC_ROWS[k][0])} ${info("", BC_ROWS[k][1])}</td>${cols.map((c, i) => `<td class="num sp-col" data-i="${i}">${BC_ROWS[k][2](c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+          <p class="muted tiny">Tap a base to mark it on the chart.</p>` : `<p class="muted">No live or forming bases, and no breakouts in the last 12 months.</p>`}`;
+        $("#bc-edit").onclick = () => editRows($("#bc-rows"), BC_ROWS, chosen, "bc_rows", (keep) => { tabs.bc(keep); if (keep) $("#bc-edit").click(); });
+        const mark = (c) => {
+          const bs = D.bases || [];
+          const b = bs.find((b) => Math.abs(b.p - c.pivot) < 0.011 && (c.kind === "f" ? b.forming : !b.forming && D.dates[b.b] === c.bo))
+            || bs.find((b) => Math.abs(b.p - c.pivot) < 0.011);
+          if (!b) return;
+          opts.mark = b;
+          const len = b.b - b.a + 1, N = D.c.length;
+          opts.bars = Math.min(N, Math.max(40, Math.round(len * 1.5) + 20));
+          const end = Math.min(N - 1, b.b + Math.round(opts.bars * 0.2));
+          opts.end = end >= N - 1 ? null : end;
+          $$("#rng button").forEach((x) => x.classList.toggle("on", false));
+          draw();
+          cvRef.cv.scrollIntoView({ behavior: "smooth", block: "center" });
+        };
+        $$(".sp-col", el).forEach((td) => (td.onclick = async () => {
+          const c = cols[+td.dataset.i];
+          $$(".sp-col", el).forEach((x) => x.classList.toggle("sel", x.dataset.i === td.dataset.i));
+          if (tfm !== "D") await setTf("D");
+          mark(c);
+        }));
+      },
+      sm(keepEditor) {
+        const chosen = store.get("sm_rows", SM_DEF).filter((k) => SMR[k]);
+        const gi = groupRows("ind"), gs = groupRows("sec");
+        const sortBy = tabs._smSort || null;
+        const rank = (grp, k) => {
+          const v = SMR[k][2](r); if (v === null || v === undefined) return null;
+          const vals = grp.map((x) => SMR[k][2](x)).filter((x) => x !== null && x !== undefined);
+          return { r: vals.filter((x) => x > v).length + 1, n: vals.length };
+        };
+        const frac = (k) => { const g = sortBy === "ind" ? gi : gs; const rk = rank(g, k); return rk ? rk.r / Math.max(1, rk.n) : 9; };
+        const rowsK = sortBy ? chosen.slice().sort((a, b) => frac(a) - frac(b)) : chosen;
+        const cell = (grp, k) => { const rk = rank(grp, k); const m = median(grp.map((x) => SMR[k][2](x))); return `<td class="num"><div>${rk ? `<b>${rk.r}</b><span class="muted">/${rk.n}</span>` : "—"}</div><div class="muted tiny">${m === null ? "—" : SMR[k][3](k === "rs" || k === "rsMom" ? Math.round(m) : m)}</div></td>`; };
+        const liq = univ() === "liquid" ? "liquid " : "";
+        $("#sp-tab").innerHTML = `<div class="row sp-tabhead"><button class="btn small" id="sm-edit">Edit rows</button>
+          <select id="sp-univ"><option value="liquid" ${univ() === "liquid" ? "selected" : ""}>Liquid universe</option><option value="all" ${univ() === "all" ? "selected" : ""}>All stocks</option></select></div><div id="sm-rows"></div>
+          <div class="card" style="overflow:auto"><table class="t sp-tbl"><thead><tr><th></th><th class="num">${esc(r.s)}</th>
+            <th class="num sp-sort" data-s="ind" data-tip="${esc(`${r.s}'s rank among the ${gi.length} ${liq}names in ${r.ind || "its industry"} (highest first); under it, the industry's median. Click to order the rows by this rank.`)}">Industry${sortBy === "ind" ? " ↓" : ""}<div class="muted tiny">rank · median</div></th>
+            <th class="num sp-sort" data-s="sec" data-tip="${esc(`${r.s}'s rank among the ${gs.length} ${liq}names in ${r.sec || "its sector"} (highest first); under it, the sector's median. Click to order the rows by this rank.`)}">Sector${sortBy === "sec" ? " ↓" : ""}<div class="muted tiny">rank · median</div></th></tr></thead><tbody>
+          ${rowsK.map((k) => `<tr><td>${esc(SMR[k][0])} ${info("", SMR[k][1])}</td><td class="num"><b>${SMR[k][3](SMR[k][2](r))}</b></td>${cell(gi, k)}${cell(gs, k)}</tr>`).join("")}</tbody></table></div>
+          <p class="muted tiny">A rank like 12/80 reads: 12th highest of the group's 80 ${liq}names. The small figure under it is the group's median. Click Industry or Sector to order the rows by rank.${r.ind ? "" : " This stock has no industry on file."}</p>`;
+        $("#sm-edit").onclick = () => editRows($("#sm-rows"), SMR, chosen, "sm_rows", (keep) => { tabs.sm(); if (keep) $("#sm-edit").click(); });
+        $("#sp-univ").onchange = (e) => { store.set("sp_univ", e.target.value); tabs.sm(); };
+        $$(".sp-sort").forEach((th) => (th.onclick = () => { tabs._smSort = tabs._smSort === th.dataset.s ? null : th.dataset.s; tabs.sm(); }));
+      },
+      peers() {
+        const grp = groupRows("ind").slice().sort((a, b) => (b.SM.rs ?? -1) - (a.SM.rs ?? -1) || (b.SM.mcap || 0) - (a.SM.mcap || 0));
+        const me = grp.findIndex((x) => x.s === r.s);
+        const all = tabs._peersAll;
+        const Q = { pow: ["Powering up", "Strong and gaining"], cool: ["Cooling off", "Strong but losing steam"], turn: ["Turning up", "Weak but improving"], fall: ["Falling back", "Weak and getting weaker"] };
+        const item = (x, i) => { const q = quadrant(x.SM.rs, x.SM.rsMom); return `<a class="sp-peer ${x.s === r.s ? "me" : ""}" href="#/stock/${encodeURIComponent(x.s)}"><span class="muted">#${i + 1}</span><span class="nm"><b>${esc(x.n)}</b> <span class="muted tiny">${esc(x.s)}</span></span><span>RS ${x.SM.rs ?? "—"}</span>${q ? `<span class="pill ${q === "pow" ? "green" : q === "fall" ? "red" : ""}" data-tip="${esc(Q[q][1])}">${Q[q][0]}</span>` : "<span></span>"}<span class="${cls(x.chg)} tiny">${pct(x.chg, 2)}</span></a>`; };
+        const shown = all ? grp.map(item) : [...grp.slice(0, 10).map(item), ...(me >= 10 ? [`<div class="muted" style="padding:2px 12px">···</div>`, item(grp[me], me)] : [])];
+        $("#sp-tab").innerHTML = r.ind ? `<div class="row sp-tabhead"><b>${esc(r.ind)}</b><select id="sp-univ"><option value="liquid" ${univ() === "liquid" ? "selected" : ""}>Liquid universe</option><option value="all" ${univ() === "all" ? "selected" : ""}>All stocks</option></select></div>
+          <div class="card sp-peers">${shown.join("")}</div>
+          ${grp.length > 10 ? `<button class="btn small" id="peers-all" style="margin-top:8px">${all ? "Show top 10" : `See all ${grp.length} in ${esc(r.ind)} ›`}</button>` : ""}
+          <p class="muted tiny">${esc(r.n)} is ${ordinal(me + 1)} of ${grp.length} in ${esc(r.ind)}${univ() === "liquid" ? ", liquid names only" : ""}, ranked by RS rating.</p>`
+          : `<p class="muted">No industry on file for this stock.</p>`;
+        const pa = $("#peers-all"); if (pa) pa.onclick = () => { tabs._peersAll = !tabs._peersAll; tabs.peers(); };
+        const u = $("#sp-univ"); if (u) u.onchange = (e) => { store.set("sp_univ", e.target.value); tabs.peers(); };
+      },
+    };
+    const showTab = (k) => { if (!tabs[k]) k = "bc"; store.set("sp_tab", k); $$("#sp-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === k)); tabs[k](); };
+    $$("#sp-tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.t)));
+    showTab(store.get("sp_tab", "bc"));
+  }
   // ------------------------------------------------------------------ MARKET
   async function marketPage(tab, q) {
     if (!S.market) S.market = await getJSON("data/market.json");
@@ -972,6 +1180,193 @@
       (k, v) => (k === "sym" ? `<a href="#/stock/${encodeURIComponent(v)}">${esc(v)}</a>` : k === "ret" ? `<span class="${cls(v)}">${pct(v)}</span>` : k === "entry" || k === "exit" ? (v === null ? "—" : n2(v)) : esc(v)));
   }
 
+  // ------------------------------------------------------------------ HOME
+  const HOME_IDX = [["^NSEI", "Nifty 50"], ["^BSESN", "BSE Sensex"], ["NIFTYMIDCAP150.NS", "Nifty Midcap 150"], ["NIFTYSMLCAP250.NS", "Nifty Smallcap 250"],
+    ["NIFTY_MICROCAP250.NS", "Nifty Microcap 250"], ["^CRSLDX", "Nifty 500"], ["^NSEBANK", "Nifty Bank"], ["^INDIAVIX", "India VIX"]];
+  const BROAD_IDX = new Set(["^NSEI", "^BSESN", "^NSMIDCP", "^CNX100", "^CNX200", "^CRSLDX", "^NSEMDCP50", "NIFTYMIDCAP150.NS", "NIFTYSMLCAP250.NS", "NIFTY_MICROCAP250.NS", "^INDIAVIX"]);
+  const fmt2 = (x) => (x === null || x === undefined ? "—" : (+x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const idxFile = (tk) => tk.replace("^", "IDX_").replace(/\./g, "_").replace(/&/g, "and");
+  const TYPE_NAME = { MYB: "Multi-year breakout", VCP: "VCP", Sky: "Blue sky", IPO: "IPO base" };
+
+  function miniBars(cv, a, b) {          // last N sessions: a% (green, from the top) vs b% (red, from the bottom)
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    cv.width = W * dpr; cv.height = H * dpr;
+    const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const cs = getComputedStyle(document.documentElement);
+    const up = cs.getPropertyValue("--up").trim(), dn = cs.getPropertyValue("--down").trim();
+    const n = a.length, bw = W / n;
+    a.forEach((x, i) => {
+      const y = b[i];
+      if (x === null || x === undefined) return;
+      const ha = (x / 100) * H, hb = ((y ?? 100 - x) / 100) * H;
+      ctx.globalAlpha = i === n - 1 ? 1 : 0.55;
+      ctx.fillStyle = up; ctx.fillRect(i * bw + 1, H - ha, Math.max(1, bw - 2), ha);
+      ctx.fillStyle = dn; ctx.fillRect(i * bw + 1, 0, Math.max(1, bw - 2), Math.min(hb, H - ha));
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  async function homePage(q) {
+    if (!S.market) S.market = await getJSON("data/market.json");
+    if (!S.breadth) S.breadth = await getJSON("data/breadth.json");
+    const M = S.market, B = S.breadth, asof = S.R.asof, cal = S.R.cal;
+    const ser = (k) => B.series[k] || [];
+    const last = (k, back = 0) => { const a = ser(k); return a[a.length - 1 - back]; };
+    const nU = last("n") || 0, upP = last("up") || 0, dnP = last("down") || 0;
+    const mood = upP >= 65 ? ["Strong day", "pos"] : upP <= 35 ? ["Weak day", "neg"] : ["Mixed day", ""];
+    const inds = (M.industries || []).filter((g) => g.chg !== null);
+    const indUp = inds.filter((g) => g.chg > 0).length;
+    // breakouts: any base, first close above its pivot on the day (one per stock, lowest pivot)
+    const iAsof = cal.length - 1;
+    const boSince = (n) => { const d0 = cal[Math.max(0, iAsof - n + 1)]; const out = []; for (const r of S.rows) { if (!r.SM.liquid) continue; const es = r.e.filter((e) => e.bo >= d0); if (es.length) out.push({ r, e: es.reduce((a, e) => (e.bo > a.bo || (e.bo === a.bo && e.pivot < a.pivot) ? e : a)) }); } return out; };
+    const bo1 = boSince(1), bo5 = boSince(5), bo21 = boSince(21);
+    const idxRows = Object.fromEntries((M.indices || []).map((x) => [x.tk, x]));
+    const range = store.get("home_ir", 21);
+
+    app().innerHTML = `<div class="home">
+      <section class="h-sum card">
+        <div><span class="lbl">Market</span><b>Closed · ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }))}</b><span class="muted tiny">${nU.toLocaleString()} liquid stocks</span></div>
+        <div><span class="lbl">${mood[0]}</span><b class="${mood[1]}">${n2(upP, 0)}%</b><span class="muted tiny">of stocks up</span></div>
+        <div><span class="lbl">Industries up</span><b>${indUp}</b><span class="muted tiny">of ${inds.length}</span></div>
+        <div><a href="#breakouts" class="lbl">Breakouts</a><b>${bo1.length}</b><span class="muted tiny">on ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} · ${bo5.length} in 5 sessions · ${bo21.length} in 21</span></div>
+        <div><a href="#/s" class="lbl">Screens</a><b>${Object.keys(S.R.screens).length}</b><span class="muted tiny">open the stage lists</span></div>
+      </section>
+
+      <div class="h-head"><h2>Indices</h2><div class="seg" id="h-ir">${[[21, "1 month"], [63, "3 months"], [126, "6 months"], [252, "1 year"]].map(([v, t]) => `<button data-v="${v}" class="${v === range ? "on" : ""}">${t}</button>`).join("")}</div></div>
+      <div class="h-idx">${HOME_IDX.map(([tk, nm]) => { const x = idxRows[tk]; return `<div class="card h-ic" data-tk="${esc(tk)}">
+          <div class="row" style="justify-content:space-between"><b>${esc(nm)}</b><span class="muted tiny">${tk === "^BSESN" ? "BSE" : "NSE"}</span></div>
+          <div class="row" style="justify-content:space-between;align-items:baseline"><span class="h-px">${x ? fmt2(x.c) : "—"}</span><span class="${cls(x && x.r1d)}">${x ? pct(x.r1d, 2) : ""}</span></div>
+          <div class="muted tiny h-ohlc"></div>
+          <canvas></canvas>
+          <div class="muted tiny">${x && x.rs !== null && tk !== "^INDIAVIX" ? "RS " + x.rs + " · " : ""}${x ? "1W " + pct(x.r1w) + " · 1M " + pct(x.r1m) : "not in today's data"}</div></div>`; }).join("")}</div>
+
+      <div class="h-head"><h2>Breadth <span class="muted tiny" style="font-weight:400">how many stocks are taking part · bars = last 20 sessions</span></h2><a class="btn small" href="#/market/breadth">Full charts</a></div>
+      <div class="h-br">${[
+        ["1D", "Advancing", "Declining", "up", "down"],
+        ["Vs today's open", "Above it", "Below it", "aboveOpen", "belowOpen"],
+        ["52W", "New high", "New low", "nh", "nl"],
+        ["20D MA", "Above", "Below", "sma20", null],
+        ["50D MA", "Above", "Below", "sma50", null],
+        ["200D MA", "Above", "Below", "sma200", null]].map(([t, la, lb, ka, kb]) => {
+          let a = last(ka), b = kb ? last(kb) : (a === null || a === undefined ? null : 100 - a), ca, cb;
+          if (ka === "nh") { const tot = (a || 0) + (b || 0); ca = a; cb = b; a = tot ? a / tot * 100 : 0; b = tot ? 100 - a : 0; }
+          else { ca = Math.round((a || 0) * nU / 100); cb = Math.round((b || 0) * nU / 100); }
+          return `<div class="card h-bc" data-a="${ka}" data-b="${kb || ""}"><div class="row" style="justify-content:space-between"><b>${t}</b></div>
+            <div class="row h-bl"><span class="pos">${esc(la)}</span><span class="neg">${esc(lb)}</span></div>
+            <div class="h-split"><i style="width:${n2(a, 1)}%"></i><i class="r" style="width:${n2(b, 1)}%"></i></div>
+            <div class="row h-bl"><b class="pos">${n2(a, 0)}% <small class="muted">(${ca ?? "—"})</small></b><b class="neg"><small class="muted">(${cb ?? "—"})</small> ${n2(b, 0)}%</b></div>
+            <canvas class="h-mb"></canvas></div>`; }).join("")}</div>
+
+      <div class="h-head"><h2>Leaders and laggards <span class="muted tiny" style="font-weight:400">click a column to sort · a group to see its stocks</span></h2>
+        <div class="row"><div class="seg" id="h-lf">${[["lead", "Leading"], ["lag", "Lagging"], ["all", "All"], ["green", "Green in all four"], ["red", "Red in all four"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_lf", "lead") ? "on" : ""}">${t}</button>`).join("")}</div>
+        <label class="tiny">Groups with at least <select id="h-min">${[1, 3, 5, 10, 20].map((v) => `<option value="${v}" ${v === store.get("home_min", 3) ? "selected" : ""}>${v === 1 ? "no minimum" : v + " stocks"}</option>`).join("")}</select></label></div></div>
+      <div class="h-ll"><div id="h-g1"></div><div id="h-g2"></div><div id="h-g3"></div></div>
+      <p class="muted tiny">Read across a row: green all the way means the group has led for three months; green only under 1D means the move is new.</p>
+      <div id="h-members"></div>
+
+      <div class="h-head" id="breakouts"><h2>Breakouts <span class="muted tiny" style="font-weight:400">first close above a base's pivot · liquid stocks</span></h2>
+        <div class="row"><div class="seg" id="h-bp">${[[1, "Today"], [5, "This week"], [21, "This month"]].map(([v, t]) => `<button data-v="${v}" class="${v === store.get("home_bp", 1) ? "on" : ""}">${t}</button>`).join("")}</div>
+        <div class="seg" id="h-bg">${[["screen", "By screen"], ["ind", "By industry"], ["mcap", "By market cap"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_bg", "screen") ? "on" : ""}">${t}</button>`).join("")}</div></div></div>
+      <div id="h-bo"></div>
+    </div>`;
+
+    // index cards
+    const drawIdx = () => $$(".h-ic").forEach(async (el) => {
+      const tk = el.dataset.tk;
+      try {
+        const d = await chartOf(idxFile(tk));
+        const k = d.c.length - 1;
+        $(".h-ohlc", el).textContent = `O ${fmt2(d.o[k])} · H ${fmt2(d.h[k])} · L ${fmt2(d.l[k])} · C ${fmt2(d.c[k])}`;
+        BChart.draw($("canvas", el), d, { bars: Math.min(range, d.c.length), compact: true, lines: [], showBases: false });
+      } catch (e) { $("canvas", el).replaceWith(Object.assign(document.createElement("div"), { className: "muted tiny", textContent: "chart builds with the next run" })); }
+      el.onclick = () => go("#/market/indices");
+    });
+    drawIdx();
+    $$("#h-ir button").forEach((b) => (b.onclick = () => { store.set("home_ir", +b.dataset.v); homePage(q); }));
+
+    // breadth mini bars
+    $$(".h-bc").forEach((el) => {
+      const ka = el.dataset.a, kb = el.dataset.b;
+      let a = ser(ka).slice(-20), b = kb ? ser(kb).slice(-20) : a.map((x) => (x === null ? null : 100 - x));
+      if (ka === "nh") { const aa = a, bb = b; a = aa.map((x, i) => { const t = (x || 0) + (bb[i] || 0); return t ? x / t * 100 : 50; }); b = a.map((x) => 100 - x); }
+      miniBars($("canvas", el), a, b);
+      el.onclick = () => go("#/market/breadth");
+    });
+
+    // leaders and laggards
+    const lf = store.get("home_lf", "lead"), minN = store.get("home_min", 3);
+    const pick = (rows) => {
+      rows = rows.filter((g) => (g.n || 99) >= minN);
+      const four = (g) => [g.chg ?? g.r1d, g.r1w, g.r1m, g.r3m];
+      if (lf === "green") rows = rows.filter((g) => four(g).every((v) => v > 0));
+      if (lf === "red") rows = rows.filter((g) => four(g).every((v) => v < 0));
+      const key = (g) => g.chg ?? g.r1d ?? 0;
+      rows = rows.slice().sort((a, b) => key(b) - key(a));
+      if (lf === "lag") rows.reverse();
+      return rows;
+    };
+    const grpTable = (el, title, rows, isIdx) => {
+      const all = pick(rows), showAll = el._all;
+      const shown = showAll || lf === "all" ? all : all.slice(0, 8);
+      const total = rows.filter((g) => (g.n || 99) >= minN);
+      const upN = total.filter((g) => (g.chg ?? g.r1d) > 0).length;
+      el.innerHTML = `<div class="card h-gt"><div class="row" style="justify-content:space-between;padding:10px 12px 0"><b>${esc(title)} <span class="muted">${total.length}</span></b><span class="muted tiny">${upN} up on the day</span></div><div class="tbl"></div>
+        ${all.length > 8 && lf !== "all" ? `<button class="btn small h-more" style="margin:8px 12px">${showAll ? "Show fewer" : "Show all " + all.length}</button>` : ""}</div>`;
+      const cols = isIdx ? [["g", title.slice(0, -1)], ["rs", "RS"], ["d1", "1D"], ["w1", "1 Wk"], ["m1", "1 Mth"], ["m3", "3 Mths"]]
+        : [["g", title.slice(0, -1)], ["rs", "RS"], ["upx", "Up"], ["d1", "1D"], ["w1", "1 Wk"], ["m1", "1 Mth"], ["m3", "3 Mths"]];
+      const data = shown.map((g) => ({ g: g.g, rs: g.rs, upx: g.up !== undefined ? g.up : null, n: g.n, d1: g.chg ?? g.r1d, w1: g.r1w, m1: g.r1m, m3: g.r3m, tk: g.tk }));
+      const hc = (v) => (v === null || v === undefined ? "" : v > 0 ? `style="background:color-mix(in srgb, var(--up) ${Math.min(30, 6 + Math.abs(v) * 3)}%, transparent)"` : `style="background:color-mix(in srgb, var(--down) ${Math.min(30, 6 + Math.abs(v) * 3)}%, transparent)"`);
+      sortableTable($(".tbl", el), cols, data, (k, v, r) => {
+        if (k === "g") return isIdx ? esc(v) : `<a href="javascript:void 0" data-hg="${esc(v)}" data-hk="${esc(title)}">${esc(v)}</a>`;
+        if (k === "upx") return v === null ? "—" : `${v} of ${r.n}`;
+        if (k === "rs") return esc(v ?? "—");
+        return `<span class="hcell ${cls(v)}" ${hc(v)}>${pct(v)}</span>`;
+      }, "compact");
+      const m = $(".h-more", el); if (m) m.onclick = () => { el._all = !el._all; grpTable(el, title, rows, isIdx); };
+    };
+    const secIdx = (M.indices || []).filter((x) => !BROAD_IDX.has(x.tk)).map((x) => ({ g: x.name.replace("Nifty ", "Nifty "), rs: x.rs, r1d: x.r1d, r1w: x.r1w, r1m: x.r1m, r3m: x.r3m, tk: x.tk }));
+    grpTable($("#h-g1"), "Industries", M.industries || [], false);
+    grpTable($("#h-g2"), "Sectors", M.sectors || [], false);
+    grpTable($("#h-g3"), "Sector indices", secIdx, true);
+    $$("#h-lf button").forEach((b) => (b.onclick = () => { store.set("home_lf", b.dataset.k); homePage(q); }));
+    $("#h-min").onchange = (e) => { store.set("home_min", +e.target.value); homePage(q); };
+    $(".h-ll").onclick = (e) => {
+      const a = e.target.closest("[data-hg]"); if (!a) return;
+      const src = a.dataset.hk === "Sectors" ? M.sectors : M.industries;
+      const g = (src || []).find((x) => x.g === a.dataset.hg); if (!g) return;
+      $("#h-members").innerHTML = `<h3>${esc(g.g)} <span class="muted tiny">${g.n} stocks</span></h3><div id="h-mt"></div>`;
+      sortableTable($("#h-mt"), [["s", "Stock"], ["n", "Name"], ["rs", "RS"], ["chg", "1D"], ["vs50", "vs 50D"], ["vs200", "vs 200D"]],
+        g.members.map((s) => S.bySym[s]).filter(Boolean).map((r) => ({ s: r.s, n: r.n, rs: r.SM.rs, chg: r.chg, vs50: r.SM.vs50, vs200: r.SM.vs200 })),
+        (k, v) => (k === "s" ? `${star(v)} <a href="#/stock/${encodeURIComponent(v)}">${esc(v)}</a>` : k === "n" ? esc(v) : k === "rs" ? esc(v ?? "—") : `<span class="${cls(v)}">${pct(v)}</span>`), "", "rs");
+      $("#h-members").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    };
+
+    // breakouts
+    const bp = store.get("home_bp", 1), bg = store.get("home_bg", "screen");
+    const list = bp === 1 ? bo1 : bp === 5 ? bo5 : bo21;
+    const groupOf = (x) => {
+      if (bg === "ind") return x.r.ind || "Other";
+      if (bg === "mcap") { const m = x.r.SM.mcap || 0; return m >= 20000 ? "Large cap (₹20,000 cr+)" : m >= 5000 ? "Mid cap (₹5,000–20,000 cr)" : m >= 1000 ? "Small cap (₹1,000–5,000 cr)" : "Micro cap (under ₹1,000 cr)"; }
+      const t = x.e.types || [];
+      for (const k of ["MYB", "VCP", "Sky", "IPO"]) if (t.includes(k)) return TYPE_NAME[k];
+      return "No named screen";
+    };
+    const order = ["Multi-year breakout", "VCP", "Blue sky", "IPO base", "No named screen"];
+    const grp = {};
+    for (const x of list) (grp[groupOf(x)] = grp[groupOf(x)] || []).push(x);
+    const keys = Object.keys(grp).sort((a, b) => (bg === "screen" ? order.indexOf(a) - order.indexOf(b) : grp[b].length - grp[a].length));
+    $("#h-bo").innerHTML = list.length ? keys.map((k) => `<div class="h-bgh"><b>${esc(k)}</b> <span class="muted">${grp[k].length}</span></div>
+      <div class="h-bos">${grp[k].sort((a, b) => (b.r.SM.rs || 0) - (a.r.SM.rs || 0)).map(({ r, e }) => `<a class="card h-bk" href="#/stock/${encodeURIComponent(r.s)}">
+        <div class="row" style="justify-content:space-between"><b>${esc(r.s)}</b><span><b>${n2(r.c)}</b> <span class="${cls(r.chg)}">${pct(r.chg, 2)}</span></span></div>
+        <div class="muted tiny nm">${esc(r.n)}</div><canvas data-chart="${esc(r.s)}" data-pv="${e.pivot}"></canvas>
+        <div class="tiny h-bm"><span>pivot ${n2(e.pivot)}</span><span>${Math.round(e.M.baseWk)}-week base</span><span class="${cls(e.ext)}">${Math.abs(e.ext) < 0.5 ? "at its pivot" : pct(e.ext, 0) + " vs pivot"}</span><span>RS ${r.SM.rs ?? "—"}</span>${bp > 1 ? `<span class="muted">${esc(e.bo.slice(5))}</span>` : ""}</div></a>`).join("")}</div>`).join("")
+      : `<p class="muted">No breakouts in this period.</p>`;
+    observeCharts($("#h-bo"), (sym) => { const c = $(`canvas[data-chart="${CSS.escape(sym)}"]`, $("#h-bo")); return c ? +c.dataset.pv : null; });
+    $$("#h-bp button").forEach((b) => (b.onclick = () => { store.set("home_bp", +b.dataset.v); homePage(q); }));
+    $$("#h-bg button").forEach((b) => (b.onclick = () => { store.set("home_bg", b.dataset.k); homePage(q); }));
+    if (q && q.get("b")) $("#breakouts").scrollIntoView();
+  }
   // ------------------------------------------------------------------ LEARN
   function learnPage() {
     const scr = S.R.screens;
@@ -1058,11 +1453,12 @@
     const [path, qs] = h.split("?");
     const q = new URLSearchParams(qs || "");
     const parts = path.split("/").filter(Boolean);
-    const section = parts[0] || "s";
-    $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === ({ s: "screens", stock: "screens", market: "market", backtest: "backtest", watchlist: "watchlist", learn: "learn" }[section] || "")));
+    const section = parts[0] || "home";
+    $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === ({ home: "home", s: "screens", stock: "screens", market: "market", backtest: "backtest", watchlist: "watchlist", learn: "learn" }[section] || "")));
     window.scrollTo({ top: section === "s" ? window.scrollY : 0 });
     try {
-      if (section === "s") screensPage(parts[1] || Object.values(S.R.screens)[0].slug, q);
+      if (section === "home") await homePage(q);
+      else if (section === "s") screensPage(parts[1] || Object.values(S.R.screens)[0].slug, q);
       else if (section === "stock") await stockPage(decodeURIComponent(parts[1] || ""));
       else if (section === "market") await marketPage(parts[1], q);
       else if (section === "backtest") await backtestPage(q);

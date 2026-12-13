@@ -498,6 +498,58 @@ def nse_index_closes(day) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["date", "symbol", *FIELDS])
 
 
+YAHOO_ONLY_INDICES = ["^BSESN"]
+
+
+def backfill_indices(df: pd.DataFrame, sessions: int = 520, min_bars: int = 400) -> pd.DataFrame:
+    """Indices Yahoo has no history for (Nifty Midcap 150, Smallcap 250, Microcap 250 …): fill
+    their last `sessions` trading days from NSE's daily index files, once."""
+    import io
+
+    import requests
+
+    counts = df[df["symbol"].isin(INDICES)].groupby("symbol").size()
+    thin = [tk for tk in INDICES if tk not in YAHOO_ONLY_INDICES and counts.get(tk, 0) < min_bars]
+    if not thin:
+        return df
+    cal = sorted(df.loc[df["symbol"] == "^NSEI", "date"].unique())[-sessions:]
+    have = set(zip(df.loc[df["symbol"].isin(thin), "symbol"], df.loc[df["symbol"].isin(thin), "date"]))
+    days = [pd.Timestamp(d) for d in cal if any((tk, d) not in have for tk in thin)]
+    log.info("back-filling %d indices from NSE's daily index files (%d days, once): %s",
+             len(thin), len(days), ", ".join(INDICES[t] for t in thin))
+    sess = requests.Session()
+    sess.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "*/*"})
+    adds, misses = [], 0
+    for d in days:
+        try:
+            r = sess.get(INDEX_URL.format(dmy=d.strftime("%d%m%Y")), timeout=20)
+            if not r.ok:
+                misses += 1
+                continue
+            raw = pd.read_csv(io.StringIO(r.text))
+        except Exception:
+            misses += 1
+            if misses > 40:
+                break
+            continue
+        by_name = {str(n).strip().lower(): row for n, row in raw.set_index("Index Name").iterrows()}
+        for tk in thin:
+            if (tk, d) in have:
+                continue
+            row = by_name.get(NSE_INDEX_NAME.get(INDICES[tk], INDICES[tk]).lower())
+            if row is None:
+                continue
+            num = lambda k: pd.to_numeric(row.get(k), errors="coerce")
+            adds.append({"date": d.normalize(), "symbol": tk, "open": num("Open Index Value"),
+                         "high": num("High Index Value"), "low": num("Low Index Value"),
+                         "close": num("Closing Index Value"), "volume": 1.0})
+    log.info("back-filled %d index bars (%d days unavailable)", len(adds), misses)
+    if not adds:
+        return df
+    add = pd.DataFrame(adds).dropna(subset=["close"])
+    return pd.concat([df, add], ignore_index=True)
+
+
 def _fill_from_nse(df: pd.DataFrame, since: pd.Timestamp, want: set[str]) -> pd.DataFrame:
     """Add NSE bhavcopy bars for recent weekdays where Yahoo gave most stocks no price."""
     stock = df[~df["symbol"].str.startswith("^") & (df["date"] >= since)]
@@ -620,6 +672,13 @@ def _recent_from_nse(cached: pd.DataFrame, old: list[str], cfg: dict):
             note_special_session(d)
     if not frames:
         return pd.DataFrame(columns=["date", "symbol", *FIELDS]), [], days[0]
+    not_nse = [tk for tk in YAHOO_ONLY_INDICES if tk in want]
+    if not_nse:                                 # indices NSE's file does not carry (BSE Sensex)
+        try:
+            y, _ = download(not_nse, cfg, start=days[0].strftime("%Y-%m-%d"), label="bse-index")
+            frames.append(y.dropna(subset=["close"]))
+        except Exception as e:
+            log.info("Sensex from Yahoo: %s", e)
     recent = pd.concat(frames, ignore_index=True)
     if "prev" not in recent:
         recent["prev"] = np.nan
@@ -687,6 +746,11 @@ def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataF
         df = add_special_sessions(df, only=set(refetch))  # ... and for the fresh full histories
         _forget_split_checks(set(refetch))                # fresh histories: their big moves are checked again
         df = repair_splits(df)
+    if dcfg.get("index_backfill", True):
+        try:
+            df = backfill_indices(df)
+        except Exception as e:
+            log.warning("index back-fill skipped: %s", e)
     cal = trading_calendar(df)
     df = clean(df, cal).drop_duplicates(["symbol", "date"], keep="last")
     save_prices(df)
