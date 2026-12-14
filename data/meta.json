@@ -11407,6 +11407,14 @@
 "GUJTLRM-RE": {
 "tried": "2026-12-12"
 },
+"GUJVICTORY": {
+"industry": "Copper",
+"mcap": null,
+"name": null,
+"sector": "Basic Materials",
+"shares": null,
+"ts": "2026-12-14"
+},
 "GULFOILLUB": {
 "industry": "Specialty Chemicals",
 "mcap": 55189987328,
@@ -25402,6 +25410,14 @@
 "shares": 252716556,
 "ts": "2026-12-12"
 },
+"SELMC": {
+"industry": "Textile Manufacturing",
+"mcap": 668893376,
+"name": "SEL Manufacturing Company Limited",
+"sector": "Consumer Cyclical",
+"shares": 33134700,
+"ts": "2026-12-14"
+},
 "SEMAC": {
 "industry": "Engineering & Construction",
 "mcap": 663893120,
@@ -25513,6 +25529,9 @@
 "sector": "Basic Materials",
 "shares": 26570540,
 "ts": "2026-12-11"
+},
+"SFABTECH": {
+"tried": "2026-12-14"
 },
 "SFCTECH": {
 "industry": "Pollution & Treatment Controls",
@@ -30728,6 +30747,14 @@
 "shares": 4996566,
 "ts": "2026-12-11"
 },
+"UNIVAFOODS": {
+"industry": "Shell Companies",
+"mcap": 149530032,
+"name": "Univa Foods Limited",
+"sector": "Financial Services",
+"shares": 14322800,
+"ts": "2026-12-14"
+},
 "UNIVASTU": {
 "industry": "Engineering & Construction",
 "mcap": 4789118976,
@@ -32702,6 +32729,9 @@
 "sector": "Industrials",
 "shares": 45000000,
 "ts": "2026-12-11"
+},
+"YOGIRAJ": {
+"tried": "2026-12-14"
 },
 "YUDIZ": {
 "industry": null,
