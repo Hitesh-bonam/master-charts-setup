@@ -69,8 +69,9 @@ The *IPO base* screen exists for fresh listings.
 7. When it finishes, your site is at `https://YOUR-NAME.github.io/master.charts/`. The link is also shown on the
    run's *deploy* step.
 
-After that, nothing else is needed. The workflow runs every weekday at **16:30 IST**, with a safety
-re-run at 19:00 IST (GitHub sometimes starts scheduled runs 10–30 minutes late). It does nothing on market
+After that, nothing else is needed. The workflow tries every weekday at **16:37 IST**, then again at
+17:07, 17:53, 19:11, 20:47 and 23:23 IST: GitHub sometimes starts scheduled runs late or skips them when it
+is busy, and a try finds nothing to do once the day is published. It does nothing on market
 holidays, which it detects because neither NSE nor Yahoo has a bar for that day.
 
 **If something goes wrong.** Before publishing, `python -m scanner.health` checks the new build:

@@ -4,8 +4,8 @@ name: Announcements
 # everything in data/announcements.json. The daily scan shows the last two weeks of it on the site.
 on:
   schedule:
-    - cron: "*/15 3-17 * * 1-5"    # every 15 minutes, 08:30-23:00 IST on weekdays
-    - cron: "0 */2 * * 0,6"        # every 2 hours on weekends (filings still come in)
+    - cron: "4,19,34,49 3-17 * * 1-5"    # every 15 minutes, 08:30-23:00 IST on weekdays (off the busy :00)
+    - cron: "11 */2 * * 0,6"       # every 2 hours on weekends (filings still come in)
   workflow_dispatch:
 
 permissions:

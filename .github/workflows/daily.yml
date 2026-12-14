@@ -2,8 +2,14 @@ name: Daily scan
 
 on:
   schedule:
-    - cron: "0 11 * * 1-5"     # 16:30 IST, after the NSE close
-    - cron: "30 13 * * 1-5"    # 19:00 IST safety net (does nothing if today is already published)
+    # GitHub sometimes skips a scheduled run when it is busy, so there are several tries;
+    # each one does nothing if today is already published.
+    - cron: "7 11 * * 1-5"     # 16:37 IST, after the NSE close (off the busy top of the hour)
+    - cron: "37 11 * * 1-5"    # 17:07 IST
+    - cron: "23 12 * * 1-5"    # 17:53 IST
+    - cron: "41 13 * * 1-5"    # 19:11 IST
+    - cron: "17 15 * * 1-5"    # 20:47 IST
+    - cron: "53 17 * * 1-5"    # 23:23 IST last try
   workflow_dispatch:
     inputs:
       backtest:
