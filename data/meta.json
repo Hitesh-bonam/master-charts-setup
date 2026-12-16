@@ -599,6 +599,9 @@
 "shares": 14633887,
 "ts": "2026-12-12"
 },
+"ACOL": {
+"tried": "2026-12-16"
+},
 "ACSTECH": {
 "industry": "Information Technology Services",
 "mcap": 5759382528,
@@ -2310,6 +2313,9 @@
 "sector": "Basic Materials",
 "shares": 8000000,
 "ts": "2026-12-11"
+},
+"ARCOTECH": {
+"tried": "2026-12-16"
 },
 "ARCOTECHLTD": {
 "tried": "2026-12-12"
@@ -12883,6 +12889,9 @@
 "sector": "Technology",
 "shares": 220498625,
 "ts": "2026-12-11"
+},
+"INCRDFIN": {
+"tried": "2026-12-16"
 },
 "INCREDIBLE": {
 "industry": "Steel",
@@ -31382,6 +31391,9 @@
 "sector": "Industrials",
 "shares": 26810000,
 "ts": "2026-12-12"
+},
+"VERITASFIN": {
+"tried": "2026-12-16"
 },
 "VERTEXPLUS": {
 "industry": null,
