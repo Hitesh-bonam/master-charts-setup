@@ -363,3 +363,36 @@ table.t th { color: var(--muted); }
 .pf-add input { flex: 1; min-width: 0; }
 @media (max-width: 760px) { .pf-name { display: none; } }
 @media (max-width: 1100px) { .nav-long { display: none; } }
+
+/* ---- market status, stage moves, watchlist summary, price alerts */
+.mk-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--played); margin-right: 5px; vertical-align: 1px; }
+.mk-dot.on { background: var(--up); box-shadow: 0 0 0 3px color-mix(in srgb, var(--up) 25%, transparent); }
+.sm-moves { padding: 12px 14px; max-width: 760px; }
+.sm-h b { font-size: 16px; }
+.mv-now { display: flex; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; cursor: pointer; }
+.mv-chev { color: var(--muted); font-size: 18px; line-height: 1; }
+.mv-list { margin: 10px 0; border-left: 2px solid var(--line); margin-left: 52px; }
+.mv-ev { display: grid; grid-template-columns: 52px 12px 1fr; gap: 8px; align-items: start; padding: 7px 8px 7px 0; margin-left: -54px; cursor: pointer; border-radius: 8px; }
+.mv-ev:hover, .mv-now:hover, .mv-ev.sel, .mv-now.sel { background: var(--chip); }
+.mv-ev .mv-d { text-align: right; color: var(--muted); font-size: 12px; padding-top: 2px; }
+.mv-ev .k { margin-top: 5px; }
+.k.shake { background: var(--ma1); }
+.wl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.wl-tile { padding: 10px 12px; }
+.wl-tile b { font-size: 22px; display: block; margin: 2px 0; }
+.wl-bar { height: 5px; background: var(--chip); border-radius: 3px; overflow: hidden; margin: 4px 0 2px; }
+.wl-bar i { display: block; height: 100%; background: var(--up); }
+.wl-chg { padding: 10px 14px; margin-bottom: 14px; }
+.wl-chg-l > div { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.wl-chg-l > div:last-child { border-bottom: 0; }
+.pa-form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; padding: 12px 14px; margin: 10px 0; }
+.pa-form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.pa-form input, .pa-form select { font-size: 14px; }
+.pa-bar { gap: 8px; margin: 10px 0; flex-wrap: wrap; align-items: center; }
+.pa-t td { vertical-align: middle; }
+.pa-act { white-space: nowrap; }
+.pa-act .btn { margin-left: 4px; }
+.nav a { white-space: nowrap; flex: 0 0 auto; }
+.nav { min-width: 0; flex: 1 1 auto; }
+@media (max-width: 1280px) { .nav a { padding: 0 8px; } .pf-name { display: none; } }
+@media (max-width: 1500px) { .search input { width: 170px; } .wn-btn { padding: 0 8px; } }

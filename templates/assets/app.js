@@ -113,12 +113,58 @@
     try { S.feed = await getJSON("data/feed.json"); } catch (e) { S.feed = {}; }
   }
 
+  // ------------------------------------------------------------------ live (delayed) intraday prices
+  // A job runs every 30 minutes while NSE is open and writes live.json to the repository's `live` branch.
+  // Its prices are used only while they are newer than the last end-of-day build (S.R.asof).
+  function liveURL() {
+    const h = location.hostname, seg = location.pathname.split("/").filter(Boolean)[0];
+    const repo = h.endsWith(".github.io") && seg ? h.split(".")[0] + "/" + seg : "Hitesh-bonam/master-charts-setup";
+    return `https://raw.githubusercontent.com/${repo}/live/live.json?t=${Math.floor(Date.now() / 120000)}`;
+  }
+  async function loadLive() {
+    try {
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 5000);
+      const r = await fetch(liveURL(), { cache: "no-cache", signal: ctl.signal });
+      clearTimeout(tm);
+      S.live = r.ok ? await r.json() : null;
+    } catch (e) { S.live = null; }
+    showMarketStatus();
+  }
+  const liveOn = () => !!(S.live && S.live.day && S.live.day > S.R.asof);
+  const liveQ = (sym) => (liveOn() ? (S.live.q || {})[sym] || null : null);        // [o, h, l, last, vol, chg%]
+  const chartLiveKey = (sym) => (sym.startsWith("IDX_") ? "^" + sym.slice(4) : sym.endsWith("_NS") ? sym.slice(0, -3) + ".NS" : sym);
+  function istNowParts() {
+    const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+    const g = (t) => (p.find((x) => x.type === t) || {}).value;
+    return { wd: g("weekday"), m: +g("hour") * 60 + +g("minute") };
+  }
+  function marketIsOpen() {
+    const { wd, m } = istNowParts();
+    if (wd === "Sat" || wd === "Sun") return false;
+    if (S.live && S.live.day && S.live.open === false && m >= 9 * 60 + 15 && m <= 15 * 60 + 30 && S.live.t && S.live.t.slice(11) >= "09:30") return false;  // holiday
+    return m >= 9 * 60 + 15 && m <= 15 * 60 + 30;
+  }
+  function showMarketStatus() {
+    const el = $("#asof"); if (!el) return;
+    const open = marketIsOpen();
+    let t = `Data as of <b>${esc(S.R.asof)}</b> close · updated ${esc(S.R.generated)} · ${S.rows.length.toLocaleString()} stocks`;
+    const st = `<span class="mk-dot ${open ? "on" : ""}"></span><b>Market ${open ? "open" : "closed"}</b>`;
+    if (liveOn()) t = `${st} · prices at <b>${esc(S.live.t.slice(11))} IST</b> on ${esc(S.live.day)} <span class="muted">(delayed up to ~20 min; ${open ? "they update every 30 min as the market moves" : "the end-of-day build replaces them after the close"})</span> · bases and screens use the ${esc(S.R.asof)} close`;
+    else t = `${st} · ${t}`;
+    el.innerHTML = t;
+  }
+
   async function chartOf(sym) {
     if (S.charts[sym]) return S.charts[sym];
     const isIdx = sym.startsWith("IDX_") || sym.endsWith("_NS");
     const d = await getJSON(`data/charts/${encodeURIComponent(sym)}.json`);
     if (!d.dates) d.dates = d.c.map((_, i) => S.R.cal[d.g0 - S.R.cal0 + i]);
     d.isIdx = isIdx;
+    const lq = liveQ(chartLiveKey(sym));
+    if (lq && d.dates[d.dates.length - 1] < S.live.day) {
+      d.dates.push(S.live.day); d.o.push(lq[0]); d.h.push(lq[1]); d.l.push(lq[2]); d.c.push(lq[3]); d.v.push(lq[4]);
+      d.live = S.live.t;
+    }
     S.charts[sym] = d;
     return d;
   }
@@ -654,11 +700,14 @@
         <h1>${star(r.s)} ${esc(r.n)} <span class="muted sp-sym">${esc(r.s)}</span>
           <a class="pill" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}" target="_blank" rel="noopener">NSE ↗</a>
           <a class="pill" href="https://www.bseindia.com/" target="_blank" rel="noopener">BSE ↗</a>
+          <a class="pill" href="#/price-alerts?s=${encodeURIComponent(r.s)}" title="Get told when the price reaches a level">🔔 Price alert${(store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length || "") && " (" + store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length + ")"}</a>
           <button class="pill sp-notes" id="notes-btn">${notes[r.s] ? "Notes ✎" : "Notes"}</button>
           ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${esc(r.band)}${/^\d/.test(r.band) ? "%" : ""}${r.ser === "BE" ? " · T2T" : ""}</span>` : ""}</h1>
         <div class="muted">${esc(r.sec || "")}${r.ind ? " · " + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div></div>
-        <div style="text-align:right"><b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">(${pct(r.chg, 2)})</span>
-          <div class="muted tiny">mcap ${crore(SM.mcap)} · as of ${esc(S.R.asof)}</div>
+        <div style="text-align:right">${(() => { const lq = liveQ(r.s); return lq ? `<b style="font-size:22px">${inr(lq[3])}</b> <span class="${cls(lq[5])}">(${pct(lq[5], 2)})</span>
+          <div class="tiny"><span class="mk-dot ${marketIsOpen() ? "on" : ""}"></span>${marketIsOpen() ? "Live" : "Last"} · ${esc(S.live.t.slice(11))} IST, delayed · H ${n2(lq[1])} L ${n2(lq[2])}</div>
+          <div class="muted tiny">${esc(S.R.asof)} close ${inr(r.c)} (${pct(r.chg, 2)}) · mcap ${crore(SM.mcap)}</div>` : `<b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">(${pct(r.chg, 2)})</span>
+          <div class="muted tiny">mcap ${crore(SM.mcap)} · as of ${esc(S.R.asof)}</div>`; })()}
           ${(wlMeta()[r.s] || {}).d ? `<div class="tiny sp-added">★ In your watchlist since ${esc(new Date(wlMeta()[r.s].d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }))}${wlMeta()[r.s].c ? ` at ${inr(wlMeta()[r.s].c)} · <span class="${cls(r.c - wlMeta()[r.s].c)}">${pct((r.c / wlMeta()[r.s].c - 1) * 100)}</span> since` : ""}</div>` : ""}
           <div class="muted tiny">O ${n2(r.o)} H ${n2(r.h)} L ${n2(r.l)} · Vol ${r.v.toLocaleString("en-IN")} (${n2(r.rv, 1)}× median) · ₹${n2(r.t1)} cr traded</div></div></div>
       <div id="notes-box"></div>
@@ -683,7 +732,7 @@
       </div>
       <div class="card bigchart" id="bigcard"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
         <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>
-      <div class="sp-tabs" id="sp-tabs">${[["bc", "Base characteristics"], ["sm", "Stock measures"], ["peers", "Peers"]].map(([k, t]) => `<button data-t="${k}">${t}</button>`).join("")}</div>
+      <div class="sp-tabs" id="sp-tabs">${[["moves", "Stage moves"], ["bc", "Base characteristics"], ["sm", "Stock measures"], ["peers", "Peers"]].map(([k, t]) => `<button data-t="${k}">${t}</button>`).join("")}</div>
       <div id="sp-tab"></div>
       <h3 style="margin:18px 0 8px">Announcements <span class="muted tiny" id="sp-ann-n"></span></h3><div id="sp-ann"></div>
       <div class="card" style="margin-top:16px"><h3 style="padding:12px 14px 0">On each screen</h3><table class="t">${stRows}</table></div>`;
@@ -864,7 +913,73 @@
       $("#rows-def", box).onclick = () => { store.del(keyName); done(false); };
     };
     const ordinal = (n) => n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+    // ---------------- stage moves: everything that happened to each base in the last 12 months, newest first
+    const calIx = (d) => S.R.cal.indexOf(d);
+    const calAdd = (d, n) => { const i = calIx(d); return i < 0 ? null : S.R.cal[Math.min(S.R.cal.length - 1, i + n)]; };
+    const dm = (s) => (s ? new Date(s + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "");
+    const dmList = (a) => { const t = a.map(dm); return t.length > 1 ? t.slice(0, -1).join(", ") + " and " + t[t.length - 1] : t[0] || ""; };
+    function stageMoves() {
+      const freshN = S.R.stages.fresh_sessions || 5;
+      const now = [], ev = [];
+      const bn = (c) => `B${c.x.num}`;
+      cols.forEach((c, i) => {
+        const M = c.M, pv = inr(c.pivot);
+        if (c.kind === "f") {
+          const f = c.x, sq = (f.sq || []), so = (f.so || []);
+          now.push({ i, st: "forming", h: `under ${pv}`, b: bn(c),
+            s: `${n2(Math.abs(M.ext), 1)}% ${M.ext <= 0 ? "below" : "above"} the pivot`,
+            t: `Base from ${dm(f.start)} · ${n2(M.baseWk, 0)} week${Math.round(M.baseWk) === 1 ? "" : "s"} long · ${n2(M.baseDepth, 0)}% deep${sq.length ? ` · tested the pivot ${sq.length} time${sq.length === 1 ? "" : "s"}` : ""}.` });
+          if (sq.length) ev.push({ i, d: sq[sq.length - 1], k: "squat", h: "Squat", t: `Went above the ${pv} pivot and closed back under${sq.length > 1 ? ` — ${sq.length} times: ${dmList(sq)}` : ""}.` });
+          if (so.length) ev.push({ i, d: so[so.length - 1], k: "shake", h: "Shakeout", t: `Dipped under the base low and closed back above it${so.length > 1 ? ` — ${so.length} times: ${dmList(so)}` : ""}.` });
+          if (r.fpd && r.fpd >= f.start) ev.push({ i, d: r.fpd, k: "fpoke", h: "Failed poke", t: `Closed above the ${pv} pivot, then fell back inside.` });
+          ev.push({ i, d: f.start, k: "join", h: "New base", t: `A new base under ${pv} — ${n2(M.baseWk, 0)} weeks, ${n2(M.baseDepth, 1)}% deep, ${M.level > 1 ? `level ${M.level} (inside a higher base)` : "starting from the all-time high"}.` });
+        } else {
+          const e = c.x, off = playedOff(e, rule), played = off && off[0] <= e.since;
+          const boLine = `Closed ${inr(e.boc)} above the ${pv} pivot${e.chg != null ? ` (${pct(e.chg, 1)} that day)` : ""}${e.vx ? `, on ${n2(e.vx, 1)}× its median volume` : ""}.`;
+          if (played) {
+            const pd = calAdd(e.bo, off[0]);
+            ev.push({ i, d: pd, k: "played", h: "Played out", t: `${playedWhy(e, rule, off).replace(/^./, (x) => x.toUpperCase())} at ${inr(off[1])} — ${pct((off[1] / e.pivot - 1) * 100, 1)} from the pivot; the best it got was ${pct(e.peak, 1)}.` });
+          } else {
+            now.push({ i, st: e.since < freshN ? "fresh" : "climbing", h: e.since < freshN ? `over the ${pv} pivot` : `from the ${pv} pivot`, b: bn(c),
+              s: `${pct(e.ext, 1)} from the pivot · best ${pct(e.peak, 1)}`, t: `Broke out ${e.since === 0 ? "today" : `${dm(e.bo)}, ${e.since} session${e.since === 1 ? "" : "s"} ago`}.` });
+          }
+          if (e.since >= freshN && (!played || off[0] >= freshN)) ev.push({ i, d: calAdd(e.bo, freshN), k: "climb", h: "Climbing", t: `Held the breakout past the first ${freshN} sessions.` });
+          if (e.fp) ev.push({ i, d: e.bo, k: "fpoke", h: "Failed pokes before", t: `Poked above the pivot ${e.fp} time${e.fp === 1 ? "" : "s"} and fell back before this breakout held.` });
+          ev.push({ i, d: e.bo, k: "bo", h: "Breakout", t: boLine });
+          ev.push({ i, d: e.start, k: "join", h: "New base", t: `A new base under ${pv} — ${n2(M.baseWk, 0)} weeks, ${n2(M.baseDepth, 1)}% deep.` });
+        }
+      });
+      const rank = { played: 0, climb: 1, bo: 2, fpoke: 3, squat: 4, shake: 5, join: 6 };
+      ev.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : rank[a.k] - rank[b.k]));
+      return { now, ev };
+    }
+    const markCol = async (c) => {
+      if (tfm !== "D") await setTf("D");
+      const bs = D.bases || [];
+      const b = bs.find((b) => Math.abs(b.p - c.pivot) < 0.011 && (c.kind === "f" ? b.forming : !b.forming && D.dates[b.b] === c.bo)) || bs.find((b) => Math.abs(b.p - c.pivot) < 0.011);
+      if (!b) return;
+      opts.mark = b;
+      const len = b.b - b.a + 1, N = D.c.length;
+      opts.bars = Math.min(N, Math.max(40, Math.round(len * 1.5) + 20));
+      const end = Math.min(N - 1, b.b + Math.round(opts.bars * 0.2));
+      opts.end = end >= N - 1 ? null : end;
+      $$("#rng button").forEach((x) => x.classList.toggle("on", false));
+      draw();
+      cvRef.cv.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
     const tabs = {
+      moves() {
+        const { now, ev } = stageMoves();
+        const nBo = cols.filter((c) => c.kind === "e").length;
+        const el = $("#sp-tab");
+        el.innerHTML = `<div class="card sm-moves"><div class="sm-h"><b>${esc(r.n)}</b><div class="muted tiny">Stage moves · the last 12 months</div></div>
+          <p class="muted tiny" style="margin:6px 0 10px">${nBo ? `${nBo} breakout${nBo === 1 ? "" : "s"} in the last 12 months.` : "No breakouts in the last 12 months."}</p>
+          ${now.map((x) => `<div class="mv-now" data-i="${x.i}"><span class="mv-chev">›</span><div><div><span class="muted tiny">Now</span> <b style="color:var(--${x.st})">${esc(STAGE_NAME[x.st])}</b> · ${esc(x.h)} <span class="pill tiny">${esc(x.b)}</span></div><div class="tiny"><b>${esc(x.s)}</b></div><div class="muted tiny">${esc(x.t)}</div></div></div>`).join("")}
+          ${!now.length ? `<p class="muted tiny">Nothing live right now: no open base and no breakout still holding.</p>` : ""}
+          <div class="mv-list">${ev.map((x) => `<div class="mv-ev" data-i="${x.i}"><div class="mv-d">${esc(dm(x.d))}</div><i class="k ${x.k === "climb" ? "climb" : x.k === "shake" ? "join" : x.k}"></i><div><b>${esc(x.h)}</b> <span class="muted tiny">B${cols[x.i].x.num}</span><div class="tiny">${esc(x.t)}</div></div></div>`).join("")}</div>
+          <p class="muted tiny">Tap a line to see that base on the chart. Dates are market days; “played out” follows your played-out rule (${esc(Object.entries(rule).filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => ({ below_pivot_pct: `${v}% under the pivot`, below_ma: `under the ${v}-day line`, gain_pct: `+${v}%`, atr_trail_mult: `${v}× ATR trail` }[k] || "")).filter(Boolean).join(", ") || "none")}).</p></div>`;
+        $$(".mv-now, .mv-ev", el).forEach((x) => (x.onclick = () => { $$(".mv-now, .mv-ev", el).forEach((y) => y.classList.toggle("sel", y.dataset.i === x.dataset.i)); markCol(cols[+x.dataset.i]); }));
+      },
       bc(keepEditor) {
         const chosen = store.get("bc_rows", BC_DEF).filter((k) => BC_ROWS[k]);
         const el = $("#sp-tab");
@@ -937,7 +1052,7 @@
     };
     const showTab = (k) => { if (!tabs[k]) k = "bc"; store.set("sp_tab", k); $$("#sp-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === k)); tabs[k](); };
     $$("#sp-tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.t)));
-    showTab(store.get("sp_tab", "bc"));
+    showTab(store.get("sp_tab", "moves"));
   }
   // ------------------------------------------------------------------ MARKET
   async function marketPage(tab, q) {
@@ -1105,17 +1220,46 @@
   }
 
   // ------------------------------------------------------------------ WATCHLIST
+  // health of the whole watchlist at the last close, and what changed for its stocks that day
+  function wlSummary(el, w) {
+    const rs = w.map((s) => S.bySym[s]).filter(Boolean);
+    const N = rs.length;
+    if (!N) { el.innerHTML = ""; return; }
+    const has = (r, k, n) => (r.SM.listedSess ?? 999) >= n && r.SM[k] !== null && r.SM[k] !== undefined;
+    const tiles = [
+      ["Relative strength", "Average RS rating of your stocks (1–99; 50 = middle of the market). The small figure is its change over the last month.", null, (() => { const a = rs.filter((r) => r.SM.rs != null); const m = a.length ? a.reduce((t, r) => t + r.SM.rs, 0) / a.length : null; const dm = a.filter((r) => r.SM.rsMom != null); const mm = dm.length ? dm.reduce((t, r) => t + r.SM.rsMom, 0) / dm.length : null; return [m === null ? "—" : Math.round(m), mm === null ? "" : `${mm >= 0 ? "+" : ""}${n2(mm, 1)} in a month`, mm]; })()],
+      ["Above the 50-day", "Closed above their 50-day moving average.", rs.filter((r) => has(r, "vs50", 50) && r.SM.vs50 > 0)],
+      ["Above the 200-day", "Closed above their 200-day moving average.", rs.filter((r) => has(r, "vs200", 200) && r.SM.vs200 > 0)],
+      ["Confirmed uptrend", "Pass the trend template: price over the 50, 150 and 200-day lines, the lines stacked in order with the 200-day rising, at least 30% above the 52-week low and within 25% of the high.", rs.filter((r) => r.SM.tt)],
+      ["Within 10% of the high", "Closed within 10% of their 52-week high.", rs.filter((r) => r.SM.fromHigh != null && r.SM.fromHigh <= 10)],
+      ["Up at the last close", "Closed higher than the session before.", rs.filter((r) => r.chg > 0)],
+    ];
+    const latest = S.R.asof;
+    const evs = allAlerts().filter((a) => a.d === latest && w.includes(a.s));
+    const movers = rs.filter((r) => Math.abs(r.chg || 0) >= 5 || (r.rv || 0) >= 2.5).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg));
+    el.innerHTML = `<div class="wl-tiles">${tiles.map(([t, tip, list, own]) => {
+        if (own) return `<div class="card wl-tile" data-tip="${esc(tip)}"><div class="muted tiny">${esc(t)}</div><b>${own[0]}</b><div class="tiny ${cls(own[2])}">${esc(own[1])}</div></div>`;
+        const p = Math.round((list.length / N) * 100);
+        return `<div class="card wl-tile" data-tip="${esc(tip + " " + (list.length ? list.map((r) => r.s).join(", ") : ""))}"><div class="muted tiny">${esc(t)}</div><b>${list.length}<span class="muted" style="font-weight:400;font-size:13px"> of ${N}</span></b><div class="wl-bar"><i style="width:${p}%"></i></div><div class="muted tiny">${p}%</div></div>`;
+      }).join("")}</div>
+      <div class="card wl-chg"><b>What changed since the last close</b> <span class="muted tiny">${esc(new Date(latest + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }))}</span>
+        ${evs.length || movers.length ? `<div class="wl-chg-l">${evs.map((a) => `<div><i class="k ${esc(a.k)}"></i><a href="#/stock/${encodeURIComponent(a.s)}"><b>${esc(a.s)}</b></a> ${esc(a.t)} <span class="muted tiny">${a.screens.map(esc).join(" · ")}</span></div>`).join("")}
+          ${movers.map((r) => `<div><i class="k ${r.chg >= 0 ? "bo" : "played"}"></i><a href="#/stock/${encodeURIComponent(r.s)}"><b>${esc(r.s)}</b></a> moved <span class="${cls(r.chg)}">${pct(r.chg, 1)}</span> to ${inr(r.c)}${(r.rv || 0) >= 1.5 ? ` on ${n2(r.rv, 1)}× its median volume` : ""}.</div>`).join("")}</div>`
+        : `<p class="muted tiny">No stage changes, and no moves of 5% or more, for your stocks at the last close.</p>`}</div>`;
+  }
+
   function watchlistPage() {
     const w = wl();
     const rule = playedRule();
     const scr = allScreens();
     app().innerHTML = `<h1>Watchlist</h1><p class="muted">Saved in this browser only (nothing leaves your device). Star any stock to add it; the day you add it and its close that day are remembered.</p>
-      <div id="wl-tbl"></div><h2 style="margin-top:20px">Strength map <span class="muted tiny" style="font-weight:400">your stocks: RS rating (across) vs its change over the last month (up)</span></h2><div class="card mcard tall" id="wl-mapbox"><canvas id="wl-map"></canvas></div>
+      <div id="wl-sum"></div><div id="wl-tbl"></div><h2 style="margin-top:20px">Strength map <span class="muted tiny" style="font-weight:400">your stocks: RS rating (across) vs its change over the last month (up)</span></h2><div class="card mcard tall" id="wl-mapbox"><canvas id="wl-map"></canvas></div>
       <h2 style="margin-top:20px">Cards</h2><div class="cards" id="cards"></div>`;
     if (!w.length) { $("#cards").outerHTML = `<p class="muted">Your watchlist is empty.</p>`; $("#wl-mapbox").style.display = "none"; return; }
     const meta = wlMeta();
-    const trs = w.map((sym) => S.bySym[sym]).filter(Boolean).map((r) => { const m = meta[r.s] || {}; return { s: r.s, n: r.n, added: m.d || "", at: m.c ?? null, c: r.c, since: m.c ? (r.c / m.c - 1) * 100 : null, rs: r.SM.rs, chg: r.chg }; });
-    sortableTable($("#wl-tbl"), [["s", "Stock"], ["n", "Name"], ["added", "Added on"], ["at", "Close then"], ["c", "Close now"], ["since", "Since added"], ["chg", "1D"], ["rs", "RS"]], trs,
+    wlSummary($("#wl-sum"), w);
+    const trs = w.map((sym) => S.bySym[sym]).filter(Boolean).map((r) => { const m = meta[r.s] || {}; const lq = liveQ(r.s); const now = lq ? lq[3] : r.c; return { s: r.s, n: r.n, added: m.d || "", at: m.c ?? null, c: now, since: m.c ? (now / m.c - 1) * 100 : null, rs: r.SM.rs, chg: lq ? lq[5] : r.chg }; });
+    sortableTable($("#wl-tbl"), [["s", "Stock"], ["n", "Name"], ["added", "Added on"], ["at", "Close then"], ["c", liveOn() ? `Now (${S.live.t.slice(11)})` : "Close now"], ["since", "Since added"], ["chg", liveOn() ? "Today" : "1D"], ["rs", "RS"]], trs,
       (k, v) => (k === "s" ? `${star(v)} <a href="#/stock/${encodeURIComponent(v)}">${esc(v)}</a>` : k === "added" ? (v ? esc(new Date(v + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })) : '<span class="muted" title="Added before dates were recorded">—</span>') : k === "at" || k === "c" ? (v === null ? "—" : n2(v)) : k === "since" || k === "chg" ? `<span class="${cls(v)}">${v === null ? "—" : pct(v)}</span>` : esc(v ?? "—")), "", "added");
     const pts = w.map((sym) => S.bySym[sym]).filter((r) => r && r.SM.rs !== null && r.SM.rsMom !== null);
     const colQ = { pow: "#1a8a4a", turn: "#2563eb", cool: "#d99200", fall: "#d2392f" };
@@ -1740,6 +1884,149 @@
     updateAlertCount();
   }
 
+  // ------------------------------------------------------------------ price alerts
+  // Kept per user in this browser. Each alert is checked against every daily bar from the day it was set,
+  // then against the delayed live prices during the day. Once it fires it stays fired until re-armed.
+  const PA_COND = {
+    touch_up: ["Touches or crosses above", "the day's high reaches the level", (b, L) => b.h >= L, (b) => b.h],
+    close_up: ["Closes above", "a daily close at or above the level", (b, L) => b.c >= L, (b) => b.c],
+    touch_down: ["Touches or falls below", "the day's low reaches the level", (b, L) => b.l <= L, (b) => b.l],
+    close_down: ["Closes below", "a daily close at or below the level", (b, L) => b.c <= L, (b) => b.c],
+  };
+  const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const paList = () => store.get("palerts", []);
+  const paSave = (l) => { store.set("palerts", l); updatePaCount(); };
+  function updatePaCount() { const el = $("#pa-count"); if (el) { const n = paList().filter((a) => a.hit && !a.seen).length; el.textContent = n ? n : ""; } }
+  let paBusy = false;
+  async function checkPriceAlerts() {
+    if (paBusy || !S.R) return; paBusy = true;
+    try {
+      const l = paList(); let changed = false; const fired = [];
+      for (const a of l) {
+        if (a.hit) continue;
+        const r = S.bySym[a.s], C = PA_COND[a.cond];
+        if (!r || !C) { if (a.note !== "not tracked") { a.note = "not tracked"; changed = true; } continue; }
+        if (a.note) { delete a.note; changed = true; }
+        const from = a.from, thru = a.thru || "";
+        // end-of-day bars from the day the alert was set, not yet checked
+        if (S.R.asof >= from && S.R.asof > thru) {
+          let bars = [];
+          const firstNew = S.R.cal.find((d) => d >= from && d > thru);
+          if (firstNew === S.R.asof) bars = [{ d: r.d || S.R.asof, h: r.h, l: r.l, c: r.c }];
+          else {
+            try { const D = await chartOf(a.s); D.dates.forEach((d, i) => { if (d && d >= from && d > thru && d <= S.R.asof) bars.push({ d, h: D.h[i], l: D.l[i], c: D.c[i] }); }); }
+            catch (e) { bars = [{ d: S.R.asof, h: r.h, l: r.l, c: r.c }]; }
+          }
+          const b = bars.find((x) => C[2](x, a.lvl));
+          if (b) { a.hit = { d: b.d, px: C[3](b) }; a.seen = false; fired.push(a); }
+          a.thru = S.R.asof; changed = true;
+          if (a.hit) continue;
+        }
+        // today's delayed live prices (a close condition waits for the close)
+        const lq = liveQ(a.s);
+        if (lq && S.live.day >= from) {
+          const b = { d: S.live.day, h: lq[1], l: lq[2], c: lq[3] };
+          const isClose = a.cond.startsWith("close");
+          if ((!isClose || !marketIsOpen()) && C[2](b, a.lvl)) { a.hit = { d: b.d, px: C[3](b), live: S.live.t.slice(11) }; a.seen = false; fired.push(a); changed = true; }
+        }
+      }
+      if (changed) paSave(l);
+      if (fired.length && "Notification" in window && Notification.permission === "granted") {
+        for (const a of fired.slice(0, 5)) { try { new Notification(`${a.s}: ${PA_COND[a.cond][0].toLowerCase()} ₹${a.lvl}`, { body: `${a.msg ? a.msg + " — " : ""}${a.hit.live ? "at " + a.hit.live + " IST" : "on " + a.hit.d}, price ₹${a.hit.px}` }); } catch (e) { /* */ } }
+      }
+      updatePaCount();
+      if (location.hash.startsWith("#/price-alerts") && fired.length) priceAlertsPage(new URLSearchParams(location.hash.split("?")[1] || ""));
+    } finally { paBusy = false; }
+  }
+  function priceAlertsPage(q) {
+    const pre = (q.get("s") || "").toUpperCase();
+    const flt = store.get("pa_filter", "all");
+    const l = paList();
+    const nowPx = (s) => { const lq = liveQ(s); return lq ? lq[3] : S.bySym[s] ? S.bySym[s].c : null; };
+    const shown = l.filter((a) => flt === "all" || (flt === "hit" ? a.hit : !a.hit));
+    shown.sort((x, y) => (!!y.hit - !!x.hit) || ((y.hit && !y.seen) - (x.hit && !x.seen)) || (y.created || "").localeCompare(x.created || ""));
+    const dShort = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—");
+    const condSel = (v, id) => `<select ${id ? `id="${id}"` : "class=\"pa-e-cond\""}>${Object.entries(PA_COND).map(([k, c]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select>`;
+    const row = (a) => {
+      const px = nowPx(a.s), dist = px && a.lvl ? (a.lvl / px - 1) * 100 : null;
+      const st = a.hit ? `<span class="pill green">Triggered</span> ${esc(dShort(a.hit.d))}${a.hit.live ? ` ${esc(a.hit.live)} IST` : ""} at ${inr(a.hit.px)}${a.seen ? "" : ' <span class="al-new">NEW</span>'}`
+        : a.note ? `<span class="pill">Not tracked</span> <span class="muted tiny">not in today's stock list</span>` : `<span class="pill">Waiting</span>`;
+      return `<tr data-id="${esc(a.id)}"><td>${star(a.s)} <a href="#/stock/${encodeURIComponent(a.s)}"><b>${esc(a.s)}</b></a><div class="muted tiny">${esc((S.bySym[a.s] || {}).n || "")}</div></td>
+        <td class="pa-v-cond">${esc(PA_COND[a.cond] ? PA_COND[a.cond][0] : a.cond)}</td><td class="num pa-v-lvl"><b>${inr(a.lvl)}</b></td>
+        <td class="num">${inr(px)}${liveQ(a.s) ? ' <span class="muted tiny">live</span>' : ""}</td><td class="num ${dist === null ? "" : Math.abs(dist) < 2 ? "neg" : ""}">${dist === null ? "—" : pct(dist, 1)}</td>
+        <td class="pa-v-msg">${esc(a.msg || "")}</td><td class="tiny">${esc(dShort(a.from))}</td><td>${st}</td>
+        <td class="pa-act"><button class="btn small pa-edit">Edit</button>${a.hit ? '<button class="btn small pa-rearm" title="Watch again from today">Re-arm</button>' : ""}<button class="btn small pa-del" title="Delete">🗑</button></td></tr>`;
+    };
+    const nHit = l.filter((a) => a.hit).length;
+    app().innerHTML = `<h1>Price alerts</h1>
+      <p class="muted">Add a stock and a price. From the day you add it, every day's candle is checked: you're told the first time the price touches the level or closes beyond it.
+      During market hours the delayed live prices (updated every 30 minutes) are checked too; a "closes" alert waits for the day's close.
+      Alerts are saved for <b>${esc(profiles.current())}</b> in this browser. There is no set limit: thousands fit.</p>
+      <div class="card pa-form">
+        <label>Stock <input id="pa-s" list="pa-syms" value="${esc(pre)}" placeholder="e.g. ARMEE" autocomplete="off" spellcheck="false"></label>
+        <datalist id="pa-syms">${S.rows.map((r) => `<option value="${esc(r.s)}">${esc(r.n)}</option>`).join("")}</datalist>
+        <label>When the price ${condSel("close_up", "pa-c")}</label>
+        <label>Level ₹ <input id="pa-l" type="number" step="0.05" min="0" style="width:110px"></label>
+        <label style="flex:1 1 220px">Message <input id="pa-m" maxlength="200" placeholder="optional, e.g. pivot of the 6-week base" style="width:100%"></label>
+        <button class="btn primary" id="pa-add">Add alert</button>
+        <div class="muted tiny" id="pa-hint" style="flex-basis:100%"></div>
+      </div>
+      <div class="row pa-bar">
+        <div class="seg" id="pa-f">${[["all", `All (${l.length})`], ["wait", `Waiting (${l.length - nHit})`], ["hit", `Triggered (${nHit})`]].map(([k, t]) => `<button data-f="${k}" class="${k === flt ? "on" : ""}">${t}</button>`).join("")}</div>
+        <span style="flex:1"></span>
+        ${"Notification" in window ? (Notification.permission === "granted" ? '<span class="muted tiny">🔔 Browser pop-ups are on (while the site is open in a tab)</span>' : Notification.permission === "denied" ? '<span class="muted tiny">Browser pop-ups are blocked for this site in your browser settings</span>' : '<button class="btn small" id="pa-notif">🔔 Turn on browser pop-ups</button>') : ""}
+        <button class="btn small" id="pa-exp" title="Download your alerts as a file (a backup, or to move them to another browser)">Export</button>
+        <label class="btn small" title="Load alerts from an exported file">Import<input type="file" id="pa-imp" accept=".json" style="display:none"></label>
+      </div>
+      ${shown.length ? `<div class="card" style="overflow:auto"><table class="t pa-t"><thead><tr><th>Stock</th><th>Condition</th><th class="num">Level</th><th class="num">Price now</th><th class="num">Distance</th><th>Message</th><th>Since</th><th>Status</th><th></th></tr></thead><tbody>${shown.map(row).join("")}</tbody></table></div>`
+        : `<p class="muted">${l.length ? "No alerts in this view." : "No price alerts yet. Add one above, or use the 🔔 Price alert button on any stock's page."}</p>`}`;
+    const hint = () => {
+      const s = $("#pa-s").value.trim().toUpperCase(), r = S.bySym[s];
+      $("#pa-hint").innerHTML = r ? `${esc(r.n)} · ${liveQ(s) ? `now ${inr(nowPx(s))} (live, ${esc(S.live.t.slice(11))} IST)` : `last close ${inr(r.c)} on ${esc(S.R.asof)}`}${r.f.length ? ` · nearest pivot ${inr(r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot)} <button class="btn small" id="pa-usepv">Use it</button>` : ""}` : s ? "Not in today's list of stocks: check the symbol (NSE symbols, e.g. RELIANCE)." : "";
+      const u = $("#pa-usepv"); if (u) u.onclick = () => { $("#pa-l").value = r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot; $("#pa-c").value = "close_up"; };
+    };
+    $("#pa-s").oninput = hint; hint();
+    if (pre) $("#pa-l").focus();
+    $("#pa-add").onclick = () => {
+      const s = $("#pa-s").value.trim().toUpperCase(), lvl = parseFloat($("#pa-l").value);
+      if (!S.bySym[s]) { $("#pa-hint").innerHTML = '<span class="neg">Pick a stock from the list.</span>'; return; }
+      if (!(lvl > 0)) { $("#pa-hint").innerHTML = '<span class="neg">Enter a price level.</span>'; return; }
+      const l2 = paList();
+      l2.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), s, lvl: Math.round(lvl * 100) / 100, cond: $("#pa-c").value, msg: $("#pa-m").value.trim(), from: todayIST(), created: new Date().toISOString(), hit: null });
+      paSave(l2); checkPriceAlerts().then(() => priceAlertsPage(new URLSearchParams()));
+      if (location.hash !== "#/price-alerts") history.replaceState(null, "", "#/price-alerts");
+    };
+    $$("#pa-f button").forEach((b) => (b.onclick = () => { store.set("pa_filter", b.dataset.f); priceAlertsPage(q); }));
+    const nb = $("#pa-notif"); if (nb) nb.onclick = async () => { try { await Notification.requestPermission(); } catch (e) { /* */ } priceAlertsPage(q); };
+    $("#pa-exp").onclick = () => { const b = new Blob([JSON.stringify(paList(), null, 1)], { type: "application/json" }); const u = URL.createObjectURL(b); const x = document.createElement("a"); x.href = u; x.download = `price-alerts-${profiles.current()}-${todayIST()}.json`; x.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); };
+    $("#pa-imp").onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { const got = JSON.parse(await f.text()); if (!Array.isArray(got)) throw 0; const l2 = paList(); const ids = new Set(l2.map((a) => a.id)); got.filter((a) => a && a.s && a.lvl && PA_COND[a.cond] && !ids.has(a.id)).forEach((a) => l2.push(a)); paSave(l2); checkPriceAlerts(); priceAlertsPage(q); }
+      catch (err) { alert("That file isn't an exported price-alerts file."); }
+    };
+    const upd = (id, fn) => { const l2 = paList(); const a = l2.find((x) => x.id === id); if (a) fn(a, l2); paSave(l2); };
+    $$(".pa-t tr[data-id]").forEach((tr) => {
+      const id = tr.dataset.id, a = l.find((x) => x.id === id);
+      $(".pa-del", tr).onclick = () => { if (confirm(`Delete the alert on ${a.s} at ₹${a.lvl}?`)) { upd(id, (x, l2) => l2.splice(l2.indexOf(x), 1)); priceAlertsPage(q); } };
+      const ra = $(".pa-rearm", tr); if (ra) ra.onclick = () => { upd(id, (x) => { x.hit = null; x.seen = true; x.from = todayIST(); x.thru = ""; }); checkPriceAlerts().then(() => priceAlertsPage(q)); };
+      $(".pa-edit", tr).onclick = () => {
+        $(".pa-v-cond", tr).innerHTML = condSel(a.cond);
+        $(".pa-v-lvl", tr).innerHTML = `<input class="pa-e-lvl" type="number" step="0.05" value="${a.lvl}" style="width:100px">`;
+        $(".pa-v-msg", tr).innerHTML = `<input class="pa-e-msg" maxlength="200" value="${esc(a.msg || "")}" style="width:100%">`;
+        $(".pa-act", tr).innerHTML = '<button class="btn small primary pa-ok">Save</button><button class="btn small pa-no">Cancel</button>';
+        $(".pa-no", tr).onclick = () => priceAlertsPage(q);
+        $(".pa-ok", tr).onclick = () => {
+          const lvl = parseFloat($(".pa-e-lvl", tr).value), cond = $(".pa-e-cond", tr).value, msg = $(".pa-e-msg", tr).value.trim();
+          if (!(lvl > 0)) return;
+          upd(id, (x) => { const moved = x.lvl !== lvl || x.cond !== cond; x.msg = msg; if (moved) { x.lvl = Math.round(lvl * 100) / 100; x.cond = cond; x.hit = null; x.from = todayIST(); x.thru = ""; } });
+          checkPriceAlerts().then(() => priceAlertsPage(q));
+        };
+      };
+    });
+    // opening the page marks triggered alerts as seen (the NEW tags stay on screen until you leave)
+    if (l.some((a) => a.hit && !a.seen)) { const l2 = paList(); l2.forEach((a) => { if (a.hit) a.seen = true; }); store.set("palerts", l2); updatePaCount(); }
+  }
+
   // ------------------------------------------------------------------ user profiles (like browser profiles)
   function setupProfiles() {
     const btn = $("#profile"), box = $("#pf-box");
@@ -1788,7 +2075,7 @@
     const q = new URLSearchParams(qs || "");
     const parts = path.split("/").filter(Boolean);
     const section = parts[0] || "home";
-    $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === ({ home: "home", s: "screens", stock: "screens", market: "market", alerts: "alerts", backtest: "backtest", watchlist: "watchlist", learn: "learn" }[section] || "")));
+    $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === ({ home: "home", s: "screens", stock: "screens", market: "market", alerts: "alerts", "price-alerts": "palerts", backtest: "backtest", watchlist: "watchlist", learn: "learn" }[section] || "")));
     window.scrollTo({ top: section === "s" ? window.scrollY : 0 });
     try {
       if (section === "home") await homePage(q);
@@ -1798,6 +2085,7 @@
       else if (section === "backtest") await backtestPage(q);
       else if (section === "watchlist") watchlistPage();
       else if (section === "alerts") alertsPage(q);
+      else if (section === "price-alerts") priceAlertsPage(q);
       else if (section === "learn") learnPage();
       else screensPage(Object.values(S.R.screens)[0].slug, q);
     } catch (e) {
@@ -1818,7 +2106,10 @@
       app().innerHTML = `<div class="loading">No data yet. Run <code>python -m scanner.run</code> (or the GitHub Action) to build <code>docs/data/results.json</code>.</div>`;
       return;
     }
-    updateAlertCount();
+    updateAlertCount(); updatePaCount();
+    await loadLive();
+    checkPriceAlerts();
+    setInterval(async () => { const before = S.live && S.live.t; await loadLive(); if (S.live && S.live.t !== before) { S.charts = {}; checkPriceAlerts(); } }, 10 * 60 * 1000);
     window.addEventListener("hashchange", route);
     route();
   }

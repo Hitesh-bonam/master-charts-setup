@@ -1,6 +1,11 @@
 [
  {
   "d": "2026-12-18",
+  "t": "Price alerts, live prices, stage moves, watchlist health",
+  "s": "Price alerts: add a stock, a level and a note; you're told when it touches or closes beyond the level. Prices now update every 30 minutes while the market is open (delayed up to ~20 min). Each stock page has a Stage moves timeline, and the Watchlist shows how many of your stocks are above the 50/200-day lines, in an uptrend, near highs and up today, and what changed at the last close."
+ },
+ {
+  "d": "2026-12-18",
   "t": "Recent alerts and user profiles",
   "s": "New Recent alerts tab: every new base, fresh breakout, start of a climb and played-out stock, alerted once on the day it happens, with a count of new ones in the menu. Plus users: click the name at the top right to switch user or add one; each user keeps their own watchlist, notes and settings in this browser."
  },
