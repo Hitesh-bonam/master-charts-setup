@@ -5,9 +5,9 @@
   // ------------------------------------------------------------------ state & storage
   const S = { R: null, rows: [], bySym: {}, feed: null, market: null, breadth: null, charts: {}, bt: {} };
   // Each user profile keeps its own copy of everything saved (watchlist, notes, screens, settings).
-  // The first profile ("Me") uses the original keys, so data saved before profiles existed stays with it.
+  // The first profile ("Hitesh Personal", called "Me" before) uses the original keys, so data saved before profiles existed stays with it.
   const profiles = {
-    list() { try { const v = JSON.parse(localStorage.getItem("bp__profiles") || "null"); return Array.isArray(v) && v.length ? v : ["Me"]; } catch (e) { return ["Me"]; } },
+    list() { try { const v = JSON.parse(localStorage.getItem("bp__profiles") || "null"); if (Array.isArray(v) && v.length) { if (v[0] === "Me") v[0] = "Hitesh Personal"; return v; } return ["Hitesh Personal"]; } catch (e) { return ["Hitesh Personal"]; } },
     current() { let c = null; try { c = localStorage.getItem("bp__profile"); } catch (e) { /* */ } const l = this.list(); return l.includes(c) ? c : l[0]; },
     prefix(name) { const n = name || this.current(); return n === this.list()[0] ? "bp_" : "bp_u:" + n + ":"; },
     save(l) { try { localStorage.setItem("bp__profiles", JSON.stringify(l)); } catch (e) { /* */ } },
