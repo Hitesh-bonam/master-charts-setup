@@ -310,3 +310,5 @@ table.t.compact td, table.t.compact th { padding: 6px 7px; font-size: 12.5px; }
 .wn-box { display: none; position: fixed; right: 16px; top: 58px; width: min(380px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; z-index: 60; padding: 12px 14px; }
 .wn-item { border-top: 1px solid var(--line); padding: 8px 0; } .wn-item p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
 .wn-btn { white-space: nowrap; }
+
+.sp-why { margin-top: 3px; line-height: 1.45; white-space: normal; }

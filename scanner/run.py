@@ -206,9 +206,16 @@ def main(argv=None):
             log.info("Nifty has no bar for %s (market holiday, or Yahoo has not published it yet; last %s) — "
                      "nothing to do. Use --force to rebuild anyway.", today, nifty)
             return 0
-        if (HISTORY_DIR / f"{today}.json").exists():
+        if not data_mod.market_closed_for(today):
+            log.info("the market has not closed yet (%s IST) — today's prices are taken after 16:00 IST; nothing to do",
+                     data_mod.now_ist().strftime("%H:%M"))
+            return 0
+        prov = HISTORY_DIR / f"{today}.provisional"
+        if (HISTORY_DIR / f"{today}.json").exists() and not prov.exists():
             log.info("%s is already published — nothing to do (use --force to rebuild)", today)
             return 0
+        if prov.exists():
+            log.info("%s was published from Yahoo's provisional prices — rebuilding with NSE's official file", today)
 
     # ------------------------------------------------------------------ universe & data
     t = time.time()
@@ -358,6 +365,12 @@ def main(argv=None):
     events = ch_mod.events_for(stages, prev, {r["s"]: r for r in rows}, asof, cfg["screens"]) if prev_day else {k: [] for k in stages}
     snap = ch_mod.snapshot(stages)
     ch_mod.save_snapshot(asof, snap, keep_days=60)
+    prov = HISTORY_DIR / f"{asof}.provisional"
+    if asof in data_mod.PROVISIONAL_DAYS:
+        prov.write_text("built from Yahoo's prices before NSE published its daily file; the next run rebuilds it\n",
+                        encoding="utf-8")
+    elif prov.exists():
+        prov.unlink()
     out = DOCS / "data"
     out.mkdir(parents=True, exist_ok=True)
     feed = ch_mod.merge_feed(ROOT / "data" / "history" / "feed.json", events, asof)

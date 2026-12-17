@@ -54,3 +54,16 @@ def test_health_check_flags_stale_and_small_builds(tmp_path, monkeypatch):
     assert any("days old" in b for b in bad)
     (tmp_path / "health.json").write_text(json.dumps({"rows": 100}))
     assert any("fell from 100" in b for b in health.check(date(2026, 12, 3)))
+
+
+def test_market_closed_for_waits_for_the_close():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from scanner.data import market_closed_for
+
+    ist = ZoneInfo("Asia/Kolkata")
+    assert not market_closed_for("2026-12-17", datetime(2026, 12, 17, 10, 39, tzinfo=ist))   # mid-session
+    assert not market_closed_for("2026-12-17", datetime(2026, 12, 17, 15, 59, tzinfo=ist))
+    assert market_closed_for("2026-12-17", datetime(2026, 12, 17, 16, 0, tzinfo=ist))
+    assert market_closed_for("2026-12-16", datetime(2026, 12, 17, 9, 31, tzinfo=ist))         # yesterday is final

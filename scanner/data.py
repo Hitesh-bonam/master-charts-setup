@@ -653,13 +653,14 @@ def _recent_from_nse(cached: pd.DataFrame, old: list[str], cfg: dict):
             log.warning("NSE archives unreachable — falling back to Yahoo for the daily update")
             return None
         if b.empty:
-            if d == today and d.weekday() < 5:   # NSE publishes in the evening; Yahoo is often earlier
+            if d == today and d.weekday() < 5 and market_closed_for(d):   # NSE publishes in the evening; Yahoo is often earlier
                 y, _ = download(old, cfg, start=today.strftime("%Y-%m-%d"), label="today")
                 y = y[y["date"] == today].dropna(subset=["close"])
                 if len(y) > len(want) * 0.5:
                     log.info("NSE has not published %s yet — %d bars from Yahoo for now "
                              "(swapped for NSE's next run)", d.date(), len(y))
                     frames.append(y)
+                    PROVISIONAL_DAYS.add(d.strftime("%Y-%m-%d"))
             continue                           # holiday
         ix = nse_index_closes(d)
         if ix.empty:
@@ -746,6 +747,13 @@ def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataF
         df = add_special_sessions(df, only=set(refetch))  # ... and for the fresh full histories
         _forget_split_checks(set(refetch))                # fresh histories: their big moves are checked again
         df = repair_splits(df)
+    # never keep a bar for a day whose session is still running (Yahoo serves it live during the day)
+    today_ts = pd.Timestamp(now_ist().date())
+    if not market_closed_for(today_ts):
+        n_before = len(df)
+        df = df[df["date"] < today_ts]
+        if len(df) < n_before:
+            log.info("dropped %d unfinished bars for %s (the market has not closed yet)", n_before - len(df), today_ts.date())
     if dcfg.get("index_backfill", True):
         try:
             df = backfill_indices(df)
@@ -838,6 +846,17 @@ def latest_index_day() -> date | None:
     if (last is None or last < today) and today.weekday() < 5 and not bhavcopy(today).empty:
         return today                            # Yahoo is late or blank, but NSE has published the day
     return last
+
+
+CLOSE_READY = (16, 0)        # IST: the day's closing prices are taken only after this time
+PROVISIONAL_DAYS: set = set()  # days whose bars came from Yahoo because NSE had not published yet
+
+
+def market_closed_for(day, now=None) -> bool:
+    """True once `day`'s closing prices can be trusted (any past day, or today after 16:00 IST)."""
+    now = now or now_ist()
+    d = pd.Timestamp(day).date()
+    return d < now.date() or (d == now.date() and (now.hour, now.minute) >= CLOSE_READY)
 
 
 def now_ist() -> datetime:

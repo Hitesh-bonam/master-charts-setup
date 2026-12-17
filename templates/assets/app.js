@@ -145,6 +145,37 @@
     return true;
   }
 
+  function failReasons(mm, sc) {
+    const out = [];
+    const floors = store.get("floors", null);
+    if (floors) {
+      if ((mm.price ?? 0) < floors.price) out.push(`price is under your ₹${floors.price} floor`);
+      if ((mm.turn ?? 0) < floors.turn) out.push(`turnover is under your ₹${floors.turn} cr floor`);
+      if (mm.mcap !== null && mm.mcap !== undefined && mm.mcap < floors.mcap) out.push(`market cap is under your ₹${floors.mcap} cr floor`);
+    } else if (!mm.liquid) out.push("below the liquidity floor (price, turnover or market cap)");
+    if (!sc.ignore_history_floor && (mm.listedSess || 0) < S.R.universe.min_history_days) out.push(`listed under ${S.R.universe.min_history_days} sessions`);
+    const v = (k, x) => (["rs", "rsMom", "level", "tcount", "tdecr", "tt", "squats", "shakeouts"].includes(k) ? String(Math.round(x)) : n2(x, 2).replace(/\.?0+$/, "")) + (F[k] && F[k][1] === "%" ? "%" : F[k] && F[k][1] === "wk" ? " wk" : "");
+    for (const [k, [lo, hi]] of Object.entries(sc.rules || {})) {
+      const x = mm[k];
+      const has = (y) => y !== null && y !== undefined;
+      const need = has(lo) && has(hi) ? `needs ${v(k, lo)} to ${v(k, hi)}` : has(lo) ? `needs ${v(k, lo)} or more` : `needs ${v(k, hi)} or less`;
+      if (x === null || x === undefined || Number.isNaN(x)) { out.push(k === "rs" ? "no RS rating yet (needs about a year of trading)" : `${labOf(k)} not available yet`); continue; }
+      if (!((has(lo) && x < lo - 1e-9) || (has(hi) && x > hi + 1e-9))) continue;
+      if (k === "tt") out.push("does not pass the Minervini trend template");
+      else if (k === "tdecr") out.push("its pullbacks do not each get shallower");
+      else if (k === "level" && lo === 1 && hi === 1) out.push(`the base is not at the all-time high (it is a level-${Math.round(x)} inner base)`);
+      else out.push(`${labOf(k)} is ${v(k, x)}, ${need}`);
+    }
+    return out;
+  }
+  /** why a stock is not on a screen: the open base that misses by the fewest rules */
+  function whyNot(r, sc) {
+    if (!r.f.length) return ["no open base right now (it is at a new high, or its base is under 2 weeks old)"];
+    let best = null;
+    for (const f of r.f) { const w = failReasons({ ...r.SM, ...f.M }, sc); if (!best || w.length < best.w.length) best = { f, w }; }
+    return best.w.length ? best.w.map((x) => `${best.f.label}: ${x}`) : [];
+  }
+
   function playedRule() { return store.get("played", S.R.stages.played_out); }
   function playedOff(e, rule) {
     const offs = [];
@@ -304,7 +335,7 @@
       ${metricsHTML(r, x)}
       <div class="ft">
         <span>${eb && eb.num ? `Earlier bases · <b class="${cls(eb.gain)}" data-tip="Best earlier ${esc(sc.abbr || "")} breakout: pivot → played-out close (or today's close if still live)">B${eb.num} ${eb.gain > 0 ? "+" : ""}${Math.round(eb.gain)}%</b>` : ""}</span>
-        <span><a href="#/stock/${encodeURIComponent(r.s)}">Details</a> · <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(r.s)}" target="_blank" rel="noopener">TradingView ↗</a></span>
+        <span><a href="#/stock/${encodeURIComponent(r.s)}">Details</a> · <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(r.s)}" target="_blank" rel="noopener">TradingView ↗</a> · <a href="https://in.investing.com/search/?q=${encodeURIComponent(r.s)}" target="_blank" rel="noopener" title="Opens Investing.com's search for this stock">Investing ↗</a></span>
       </div>
     </div>`;
   }
@@ -584,7 +615,7 @@
     const r = S.bySym[sym];
     if (!r) {
       app().innerHTML = `<h1>${esc(sym)}</h1><p class="muted">Not in today's universe (too illiquid, too new, or not an NSE EQ/BE stock).
-        <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(sym)}" target="_blank" rel="noopener">Open on TradingView ↗</a></p>`;
+        <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(sym)}" target="_blank" rel="noopener">Open on TradingView ↗</a> · <a href="https://in.investing.com/search/?q=${encodeURIComponent(sym)}" target="_blank" rel="noopener">Investing ↗</a></p>`;
       return;
     }
     if (!S.market) { try { S.market = await getJSON("data/market.json"); } catch (e) { S.market = {}; } }
@@ -595,7 +626,9 @@
     const wi = walk ? walk.syms.indexOf(sym) : -1;
     const stRows = Object.entries(scr).map(([k, sc]) => {
       const st = stageOf(r, sc, rule);
-      return `<tr><td><a href="#/s/${sc.slug}">${esc(k)}</a></td><td>${st.length ? st.map((x) => `<span class="pill" style="background:var(--${x.stage});color:#fff">${STAGE_NAME[x.stage]}</span> ${esc(x.stage === "forming" ? x.base.label : x.ep.label)}${x.why ? " — " + esc(x.why) : ""}`).join("<br>") : '<span class="muted">—</span>'}</td></tr>`;
+      const why = st.length ? [] : whyNot(r, sc);
+      return `<tr><td><a href="#/s/${sc.slug}">${esc(k)}</a></td><td>${st.length ? st.map((x) => `<span class="pill" style="background:var(--${x.stage});color:#fff">${STAGE_NAME[x.stage]}</span> ${esc(x.stage === "forming" ? x.base.label : x.ep.label)}${x.why ? " — " + esc(x.why) : ""}`).join("<br>")
+        : `<span class="muted">Not on this screen</span>${why.length ? `<div class="tiny muted sp-why">${why.slice(0, 3).map(esc).join("<br>")}${why.length > 3 ? `<br>+${why.length - 3} more` : ""}</div>` : ""}`}</td></tr>`;
     }).join("");
     const notes = store.get("notes", {});
     app().innerHTML = `
@@ -626,6 +659,7 @@
         <span class="tiny muted"><span style="color:var(--squat)">○</span> squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout</span>
         <span style="flex:1"></span>
         <a class="btn small" href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(r.s)}" target="_blank" rel="noopener">TradingView ↗</a>
+        <a class="btn small" href="https://in.investing.com/search/?q=${encodeURIComponent(r.s)}" target="_blank" rel="noopener" title="Opens Investing.com's search for this stock">Investing ↗</a>
         <a class="btn small" href="https://www.screener.in/company/${encodeURIComponent(r.s)}/" target="_blank" rel="noopener">Screener.in ↗</a>
       </div>
       <div class="card bigchart" id="bigcard"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
@@ -742,6 +776,7 @@
     const BC_ROWS = {
       pivot: ["Pivot (₹)", "The ceiling the stock had to clear — this base's breakout line.", (c) => "₹" + (+c.pivot).toLocaleString("en-IN", { maximumFractionDigits: 2 })],
       bo: ["Breakout date", "The day it closed above that ceiling. A base still forming says so.", (c) => (c.bo ? dmy(c.bo) : "still forming")],
+      fits: ["Screens it fits", "VCP, Sky (Blue sky), MYB (Multi-year breakouts), IPO (IPO base). None = the base passes no screen's rules; the On each screen table below says why.", (c) => ((c.x.types || []).length ? esc(c.x.types.join(" + ")) : '<span class="muted">None</span>')],
       mcap: ["Market cap", "Company size in ₹ crore, on the breakout day (today for a forming base).", (c) => crore(c.SMx && c.SMx.mcap)],
       age: ["Base age", "How long it has been pausing (sessions ÷ 5).", (c) => n2(c.M.baseWk, 1).replace(/\.0$/, "") + " wk"],
       depth: ["Base max depth", "The biggest dip inside the base, from the pivot.", (c) => pct(c.M.baseDepth, 2, false)],
@@ -761,7 +796,7 @@
       peak: ["Peak gain", "Highest high since the breakout, vs the pivot.", (c) => (c.kind === "e" ? pct(c.x.peak, 1) : "—")],
       ext: ["Now vs pivot", "Today's close vs the pivot.", (c) => pct(c.kind === "e" ? c.x.ext : c.M.ext, 1)],
     };
-    const BC_DEF = ["pivot", "bo", "mcap", "age", "depth", "coil", "dry", "ud"];
+    const BC_DEF = ["pivot", "bo", "fits", "mcap", "age", "depth", "coil", "dry", "ud"];
     const pctNA = (v) => (v === null || v === undefined ? "NA" : pct(v, 2));
     const ret = (s, k) => { const a = (S.market.rets || {})[s]; return a ? a[k] : null; };
     const SMR = {
@@ -805,7 +840,7 @@
         el.innerHTML = `<div class="row sp-tabhead"><button class="btn small" id="bc-edit">Edit rows</button><span style="flex:1"></span><span class="muted tiny">Live and forming bases, and breakouts of the last 12 months</span></div><div id="bc-rows"></div>
           ${cols.length ? `<div class="card sp-bc" style="overflow:auto"><table class="t sp-tbl"><thead><tr><th></th>${cols.map((c, i) => `<th class="num sp-col" data-i="${i}">Base ${c.no}</th>`).join("")}</tr></thead><tbody>
           ${chosen.map((k) => `<tr><td>${esc(BC_ROWS[k][0])} ${info("", BC_ROWS[k][1])}</td>${cols.map((c, i) => `<td class="num sp-col" data-i="${i}">${BC_ROWS[k][2](c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-          <p class="muted tiny">Tap a base to mark it on the chart.</p>` : `<p class="muted">No live or forming bases, and no breakouts in the last 12 months.</p>`}`;
+          <p class="muted tiny">Tap a base to mark it on the chart. Each base's label reads like <b>VCP+Sky · B3 · 12w</b>: the screens it passes, its base number (B1 = the first breakout or open base since the stock last closed twice under its 200-day average; B2 the next, and so on) and its length. A label with no screen name, such as <b>B1 · 6w</b>, means that base passes none of the screens' rules — see <b>On each screen</b> below for the reason.</p>` : `<p class="muted">No live or forming bases, and no breakouts in the last 12 months.</p>`}`;
         $("#bc-edit").onclick = () => editRows($("#bc-rows"), BC_ROWS, chosen, "bc_rows", (keep) => { tabs.bc(keep); if (keep) $("#bc-edit").click(); });
         const mark = (c) => {
           const bs = D.bases || [];
