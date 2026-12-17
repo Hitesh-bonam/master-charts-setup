@@ -64,7 +64,8 @@
   /** The visible window: opts.end (last bar shown, default the latest) and opts.bars. */
   function view(N, opts) {
     const bars = Math.max(10, Math.min(N, Math.round(opts.bars || 190)));
-    const end = Math.max(bars - 1, Math.min(N - 1, opts.end === undefined || opts.end === null ? N - 1 : Math.round(opts.end)));
+    // a short history (a new listing on weekly / monthly) keeps at least 10 slots wide, but never reads past its last bar
+    const end = Math.min(N - 1, Math.max(bars - 1, opts.end === undefined || opts.end === null ? N - 1 : Math.round(opts.end)));
     return { bars, end, i0: Math.max(0, end - bars + 1) };
   }
 
@@ -387,8 +388,8 @@
     const barAt = (x) => { const g = canvas._geom; return g ? Math.floor((x - g.padL) / g.bw) + g.i0 : null; };
     const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
     const setView = (bars, end) => {
-      bars = Math.max(20, Math.min(N, Math.round(bars)));
-      end = Math.max(bars - 1, Math.min(N - 1, Math.round(end)));
+      bars = Math.max(Math.min(20, N), Math.min(N, Math.round(bars)));
+      end = Math.min(N - 1, Math.max(bars - 1, Math.round(end)));
       opts.bars = bars; opts.end = end >= N - 1 ? null : end;
       if (onView) onView(opts);
       redraw();

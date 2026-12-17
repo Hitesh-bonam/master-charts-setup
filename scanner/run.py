@@ -440,6 +440,7 @@ def main(argv=None):
         "fields": {"m": M_FIELDS, "sm": SM_FIELDS, "po": PO_KEYS},
         "screens": {k: {**v, "slug": slug(k), "abbr": LABEL_ABBR.get(k)} for k, v in cfg["screens"].items()},
         "stages": cfg["stages"], "universe": cfg["universe"], "tags": cfg.get("tags", {}),
+        "round_shown": bool(cfg.get("screens_round_as_shown", False)),
         "indices": {k: v for k, v in INDICES.items()}, "index_lists": sorted(im.get("members", {}).keys()),
         "rows": rows,
     }

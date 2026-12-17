@@ -144,7 +144,7 @@ screens:
       baseWk: [52, null]
       ext: [-20, 0]
       vs200: [0, null]
-      rs: [60, 99]
+      rs: [55, 99]                # (BananaPatterns lists RS 55–59 large caps here; 55 matched their 11 Dec list best)
   IPO base:
     blurb: "A young company's first proper base after listing."
     ignore_history_floor: true
@@ -169,6 +169,11 @@ screens:
 stages:
   fresh_sessions: 5            # "Fresh breakout" = closed above the pivot within N sessions
   played_lookback_sessions: 252 # list played-out names from this many sessions back (BananaPatterns: 12 months)
+  # Every qualifying breakout of the window is judged on its own, as on BananaPatterns: an older breakout that
+  # played out is listed under Played out even while a newer one is fresh or climbing (a stock can be in both).
+  # On their 11 Dec lists this lifted the same-stage match from 84.6% to 90.8%.
+  played_any_episode: true
+  live_any_episode: true
   played_out:                  # default played-out rule (each part can be changed on the site)
     below_pivot_pct: 8         # a close this far under the pivot
     below_ma: 50               # a close under this SMA (after it has closed above it once); null = off

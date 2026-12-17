@@ -93,6 +93,22 @@ def stock_stages(row: dict, scfg: dict, cfg: dict, rule: dict | None = None) -> 
         cur = by_day.get(e["bo"])
         if cur is None or e["pivot"] < cur[0]["pivot"]:
             by_day[e["bo"]] = (e, m)
+    if by_day and (st.get("played_any_episode") or st.get("live_any_episode")):
+        # BananaPatterns lists every qualifying breakout of the window on its own: an older breakout that
+        # played out shows under Played out even when a newer one is climbing (a stock can be in both lists).
+        days = sorted(by_day, reverse=True)
+        for i, d in enumerate(days):
+            e, m = by_day[d]
+            e.setdefault("label", label_of(e, m["baseWk"]))
+            off = played_offset(e["po"], rule)
+            if off is not None and off <= e["since"]:
+                if "played" not in out and e["since"] - off <= lookback and (i == 0 or st.get("played_any_episode")):
+                    out["played"] = {"ep": e, "m": m, "off": off, "why": played_why(e["po"], rule, off)}
+            elif i == 0 or st.get("live_any_episode"):
+                k = "fresh" if e["since"] < fresh_n else "climbing"
+                if k not in out:
+                    out[k] = {"ep": e, "m": m}
+        return out
     if by_day:
         e, m = by_day[max(by_day)]                       # the latest qualifying breakout
         e.setdefault("label", label_of(e, m["baseWk"]))

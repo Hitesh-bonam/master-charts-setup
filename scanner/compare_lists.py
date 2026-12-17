@@ -33,11 +33,24 @@ def name_map(rows: dict) -> dict:
     return out
 
 
+def _compact(s: str) -> str:
+    """'R R Kabel' / 'RR Kabel' / 'S.J.S.' -> one spelling: no spaces, no plural s on the last word."""
+    return re.sub(r"s$", "", norm(s).replace("-", "").replace(" ", ""))
+
+
 def find(name: str, nm: dict) -> str | None:
     k = norm(name)
     if k in nm:
         return nm[k]
-    cands = [v for kk, v in nm.items() if kk.startswith(k) or k.startswith(kk)]
+    if "_compact" not in nm:
+        nm["_compact"] = {}
+        for kk, v in list(nm.items()):
+            if kk != "_compact":
+                nm["_compact"].setdefault(_compact(kk), v)
+    c = _compact(name)
+    if c in nm["_compact"]:
+        return nm["_compact"][c]
+    cands = [v for kk, v in nm.items() if kk != "_compact" and (kk.startswith(k) or k.startswith(kk))]
     return cands[0] if len(cands) == 1 else (cands[0] if cands else None)
 
 

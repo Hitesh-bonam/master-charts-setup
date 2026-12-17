@@ -184,6 +184,7 @@
     return [first, all[first]];
   }
 
+  const SHOWN_DP = { coil: 2, dry: 2, ud: 2, baseDepth: 2, rs: 0, baseWk: 1, fromHigh: 2, aboveLow: 2, vs50: 2, vs200: 2, vs150: 2, ext: 2 };
   function passes(mm, sc) {
     const floors = store.get("floors", null);
     if (floors) {
@@ -192,9 +193,11 @@
       if (mm.mcap !== null && mm.mcap !== undefined && mm.mcap < floors.mcap) return false;
     } else if (!mm.liquid) return false;
     if (!sc.ignore_history_floor && (mm.listedSess || 0) < S.R.universe.min_history_days) return false;
+    const roundShown = S.R.round_shown !== false;   // compare rules on the values as shown, like the daily build (scanner/bases.py)
     for (const [k, [lo, hi]] of Object.entries(sc.rules || {})) {
-      const x = mm[k];
+      let x = mm[k];
       if (x === null || x === undefined || Number.isNaN(x)) return false;
+      if (roundShown && SHOWN_DP[k] !== undefined) { const f = Math.pow(10, SHOWN_DP[k]); x = Math.round((x + 1e-12) * f) / f; }
       if (lo !== null && lo !== undefined && x < lo - 1e-9) return false;
       if (hi !== null && hi !== undefined && x > hi + 1e-9) return false;
     }
@@ -267,6 +270,22 @@
       if (!byDay[e.bo] || e.pivot < byDay[e.bo].pivot) byDay[e.bo] = e;
     }
     const days = Object.keys(byDay).sort();
+    if (days.length && (st.played_any_episode || st.live_any_episode)) {
+      // every qualifying breakout is judged on its own (as BananaPatterns lists them): an older one that
+      // played out stays under Played out while a newer one is fresh or climbing
+      const seen = {};
+      days.slice().reverse().forEach((d, i) => {
+        const e = byDay[d];
+        const off = playedOff(e, rule);
+        if (off && off[0] <= e.since) {
+          if (!seen.played && e.since - off[0] <= st.played_lookback_sessions && (i === 0 || st.played_any_episode)) { seen.played = 1; out.push({ stage: "played", ep: e, M: e.M, off, why: playedWhy(e, rule, off) }); }
+        } else if (i === 0 || st.live_any_episode) {
+          const k = e.since < st.fresh_sessions ? "fresh" : "climbing";
+          if (!seen[k]) { seen[k] = 1; out.push({ stage: k, ep: e, M: e.M }); }
+        }
+      });
+      return out;
+    }
     if (days.length) {
       const e = byDay[days[days.length - 1]];
       const off = playedOff(e, rule);
