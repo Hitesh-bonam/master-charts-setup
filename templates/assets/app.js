@@ -2069,8 +2069,10 @@
   function go(hash) { if (location.hash === hash) rerender(); else location.hash = hash; }
   function rerender() { route(); }
 
+  let routeSeq = 0;
   async function route() {
     const h = location.hash.slice(1) || "/";
+    const myRoute = ++routeSeq;
     const [path, qs] = h.split("?");
     const q = new URLSearchParams(qs || "");
     const parts = path.split("/").filter(Boolean);
@@ -2089,6 +2091,7 @@
       else if (section === "learn") learnPage();
       else screensPage(Object.values(S.R.screens)[0].slug, q);
     } catch (e) {
+      if (myRoute !== routeSeq) return;        // the user already moved to another page: drop this one quietly
       console.error(e);
       app().innerHTML = `<p class="neg">Something went wrong: ${esc(e.message)}</p>`;
     }
