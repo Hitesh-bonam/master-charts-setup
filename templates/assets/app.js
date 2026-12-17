@@ -1506,7 +1506,7 @@
 
     app().innerHTML = `<div class="home">
       <section class="h-sum card">
-        <div><span class="lbl">Market</span><b>Closed · ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }))}</b><span class="muted tiny">${nU.toLocaleString()} liquid stocks</span></div>
+        <div><span class="lbl">Market</span><b>${marketIsOpen() ? `<span class="mk-dot on"></span>Open${liveOn() ? " · prices " + esc(S.live.t.slice(11)) + " IST" : ""}` : `Closed · ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }))}`}</b><span class="muted tiny">${nU.toLocaleString()} liquid stocks</span></div>
         <div><span class="lbl">${mood[0]}</span><b class="${mood[1]}">${n2(upP, 0)}%</b><span class="muted tiny">of stocks up</span></div>
         <div><span class="lbl">Industries up</span><b>${indUp}</b><span class="muted tiny">of ${inds.length}</span></div>
         <div><a href="#breakouts" class="lbl">Breakouts</a><b>${bo1.length}</b><span class="muted tiny">on ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} · ${tfToday("W").length} weekly · ${tfToday("M").length} monthly</span></div>

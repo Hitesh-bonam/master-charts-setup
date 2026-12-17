@@ -356,9 +356,15 @@
       const dcol = d.c[i] >= prev ? col.up : col.down;
       const dt = d.dates[i] ? new Date(d.dates[i] + "T00:00:00") : null;
       let x = padL + 4;
-      const y = 12;
+      let y = 12, row = 0;
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      const seg = (t, c, bold) => { ctx.font = (bold ? "600 " : "") + "11.5px Inter, system-ui, sans-serif"; ctx.fillStyle = c; ctx.fillText(t, x, y); x += ctx.measureText(t).width + 9; };
+      // on a narrow chart the line wraps once, then drops what still doesn't fit (never cut mid-word)
+      const seg = (t, c, bold) => {
+        ctx.font = (bold ? "600 " : "") + "11.5px Inter, system-ui, sans-serif";
+        const w = ctx.measureText(t).width;
+        if (x + w > padL + plotW && x > padL + 4) { if (row) return; row = 1; y += 15; x = padL + 4; }
+        ctx.fillStyle = c; ctx.fillText(t, x, y); x += w + 9;
+      };
       if (dt) seg(DAYS[dt.getDay()] + " " + d.dates[i], col.ink, true);
       seg("O " + fmtP(d.o[i]), dcol); seg("H " + fmtP(d.h[i]), dcol); seg("L " + fmtP(d.l[i]), dcol); seg("C " + fmtP(d.c[i]), dcol, true);
       seg((ch >= 0 ? "+" : "") + ch.toFixed(2) + "%", dcol, true);

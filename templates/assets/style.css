@@ -396,3 +396,12 @@ table.t th { color: var(--muted); }
 .nav { min-width: 0; flex: 1 1 auto; }
 @media (max-width: 1280px) { .nav a { padding: 0 8px; } .pf-name { display: none; } }
 @media (max-width: 1500px) { .search input { width: 170px; } .wn-btn { padding: 0 8px; } }
+@media (max-width: 760px) {
+  .h-sum { grid-template-columns: 1fr 1fr; }
+  .h-sum > div { border-bottom: 1px solid var(--line); min-width: 0; }
+  .h-sum > div:nth-child(2n) { border-right: 0; }
+  .asof { white-space: normal; overflow-wrap: anywhere; padding: 8px 12px 2px; }
+  .an-what { max-width: 70vw; min-width: 220px; }
+  .h-ft td:first-child { min-width: 120px; }
+  .pf-box, .wn-box { right: 8px; left: 8px; width: auto; }
+}
