@@ -189,6 +189,22 @@
       }
     }
 
+    // ---- the day the stock went on your watchlist
+    if (opts.addedOn && d.dates) {
+      let k = d.dates.findIndex((x) => x && x >= opts.addedOn);
+      if (k < 0 && d.dates[N - 1] && d.dates[N - 1] < opts.addedOn) k = N - 1;
+      if (k >= i0 && k <= i1) {
+        const x = Math.round(tx(k)) + 0.5;
+        ctx.save(); ctx.strokeStyle = css("--ma4", "#d99200"); ctx.setLineDash([4, 3]); ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + priceH); ctx.stroke(); ctx.restore();
+        if (opts.addedAt) { const y = ty(opts.addedAt); ctx.fillStyle = css("--ma4", "#d99200"); ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); }
+        const t = "★ added " + opts.addedOn.slice(8, 10) + "/" + opts.addedOn.slice(5, 7);
+        ctx.font = "600 10px system-ui, sans-serif"; const w = ctx.measureText(t).width + 10;
+        pill(ctx, Math.min(x + 3, padL + plotW - w), padT + 2, w, 15, 4, css("--ma4", "#d99200"));
+        ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(t, Math.min(x + 3, padL + plotW - w) + 5, padT + 9.5);
+      }
+    }
+
     // ---- days with a company announcement: a small "A" under the candle
     if (opts.annDates && opts.annDates.size && d.dates) {
       ctx.font = "700 9px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";

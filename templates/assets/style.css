@@ -312,3 +312,23 @@ table.t.compact td, table.t.compact th { padding: 6px 7px; font-size: 12.5px; }
 .wn-btn { white-space: nowrap; }
 
 .sp-why { margin-top: 3px; line-height: 1.45; white-space: normal; }
+
+/* look v3: white page, system font, deep green and red, quiet grey lines */
+:root:not(.dark) {
+  --bg: #f7f8fa; --card: #ffffff; --ink: #1a1a17; --muted: #6b7480; --line: #e9ecef; --grid: #eef1f4;
+  --up: #1a8a4a; --down: #d2392f; --base: #1a8a4a; --pivot: #156e3b; --inner: #9aa3ad; --squat: #b8860b;
+  --accent: #1a8a4a; --accent-ink: #fff; --ma1: #3b82c4; --ma2: #d99200; --ma3: #7c3aed; --ma4: #d99200;
+  --chip: #f1f3f5; --hover: #f7f8fa; --shadow: 0 1px 2px rgba(20,30,40,.04), 0 1px 3px rgba(20,30,40,.06);
+  --forming: #2563eb; --fresh: #1a8a4a; --climbing: #0f766e; --played: #9aa3ad;
+}
+body, button, input, select, textarea { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+body { font-size: 15px; color: var(--ink); }
+.card { border-radius: 12px; border-color: var(--line); }
+.top { background: rgba(255,255,255,.98); }
+.dark .top { background: var(--card); }
+.pill.green { background: #e6f4ec; color: #156e3b; }
+.pill.red { background: #fbeae8; color: #b3261e; }
+.btn.primary, .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+table.t th { color: var(--muted); }
+.ix-asof { margin: 4px 0 2px; }
+.sp-added { color: #8a6500; margin-top: 2px; }

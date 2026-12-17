@@ -274,11 +274,19 @@
 
   // ------------------------------------------------------------------ watchlist
   const wl = () => store.get("watchlist", []);
+  const wlMeta = () => store.get("wl_meta", {});
   function toggleWatch(sym) {
     const w = wl();
+    const meta = wlMeta();
     const i = w.indexOf(sym);
-    if (i >= 0) w.splice(i, 1); else w.push(sym);
+    if (i >= 0) { w.splice(i, 1); delete meta[sym]; }
+    else {
+      w.push(sym);
+      const r = S.bySym[sym];
+      meta[sym] = { d: S.R.asof, c: r ? r.c : null };   // the session it was added on, and its close that day
+    }
     store.set("watchlist", w);
+    store.set("wl_meta", meta);
     updateWlCount();
     $$(`.star[data-sym="${sym}"]`).forEach((b) => b.classList.toggle("on", w.includes(sym)));
   }
@@ -641,6 +649,7 @@
         <div class="muted">${esc(r.sec || "")}${r.ind ? " · " + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div></div>
         <div style="text-align:right"><b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">(${pct(r.chg, 2)})</span>
           <div class="muted tiny">mcap ${crore(SM.mcap)} · as of ${esc(S.R.asof)}</div>
+          ${(wlMeta()[r.s] || {}).d ? `<div class="tiny sp-added">★ In your watchlist since ${esc(new Date(wlMeta()[r.s].d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }))}${wlMeta()[r.s].c ? ` at ${inr(wlMeta()[r.s].c)} · <span class="${cls(r.c - wlMeta()[r.s].c)}">${pct((r.c / wlMeta()[r.s].c - 1) * 100)}</span> since` : ""}</div>` : ""}
           <div class="muted tiny">O ${n2(r.o)} H ${n2(r.h)} L ${n2(r.l)} · Vol ${r.v.toLocaleString("en-IN")} (${n2(r.rv, 1)}× median) · ₹${n2(r.t1)} cr traded</div></div></div>
       <div id="notes-box"></div>
       ${wi >= 0 ? `<div class="row walk"><span class="muted tiny">Walking <b>${esc(walk.name)}</b>: ${wi + 1} of ${walk.syms.length}</span>
@@ -695,13 +704,18 @@
       if (D[key]) return D[key];
       const out = { dates: [], o: [], h: [], l: [], c: [], v: [], bases: [], marks: {}, hv: {}, cons: [], isIdx: D.isIdx };
       let cur = null;
+      const bk = [];                       // daily bar -> weekly / monthly bar
       D.c.forEach((c, i) => {
-        const dt = D.dates[i]; if (!dt) return;
+        const dt = D.dates[i]; if (!dt) { bk.push(Math.max(0, out.c.length - 1)); return; }
         let k = dt.slice(0, 7);
         if (mode === "W") { const x = new Date(dt + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); k = x.toISOString().slice(0, 10); }
         if (cur !== k) { cur = k; out.dates.push(dt); out.o.push(D.o[i]); out.h.push(D.h[i]); out.l.push(D.l[i]); out.c.push(c); out.v.push(D.v[i]); }
         else { const j = out.c.length - 1; out.h[j] = Math.max(out.h[j], D.h[i]); out.l[j] = Math.min(out.l[j], D.l[i]); out.c[j] = c; out.v[j] += D.v[i]; out.dates[j] = dt; }
+        bk.push(out.c.length - 1);
       });
+      // the daily bases, drawn on the weekly / monthly candles that hold their days
+      out.bases = (D.bases || []).map((b) => ({ ...b, a: bk[Math.max(0, Math.min(bk.length - 1, b.a))], b: bk[Math.max(0, Math.min(bk.length - 1, b.b))] }));
+      out.bk = bk;
       return (D[key] = out);
     };
     let rsIdx = null;
@@ -729,9 +743,15 @@
     const setTf = async (k) => {
       tfm = k; store.set("bigtf", k);
       d = k === "D" ? D : agg(k);
-      opts.showBases = k === "D" && $("#bss").checked; opts.showCons = k === "D" && $("#cons").checked;
+      opts.showBases = $("#bss").checked; opts.showCons = k === "D" && $("#cons").checked;
       opts.pivot = pivotNow; opts.mark = null; opts.end = null; opts.hover = null;
       opts.rs = $("#rsl").checked ? await rsLine(d) : null;
+      if (k !== "D") {                       // weekly / monthly open with the whole history on screen
+        range = "Max";
+      } else {
+        range = store.get("bigrange", "12M") === "1Y" ? "12M" : store.get("bigrange", "12M");
+      }
+      $$("#rng button").forEach((x) => x.classList.toggle("on", x.dataset.r === range));
       opts.bars = span(range);
       $$("#tfm button").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
       attach();
@@ -749,13 +769,15 @@
     $$("#navb button").forEach((b) => (b.onclick = () => cvRef.cv._nav && cvRef.cv._nav(b.dataset.n)));
     $("#fs").onclick = () => { const c = $("#bigcard"); if (document.fullscreenElement) document.exitFullscreen(); else if (c.requestFullscreen) c.requestFullscreen(); };
     document.onfullscreenchange = () => setTimeout(draw, 120);
-    $("#bss").onchange = (e) => { opts.showBases = e.target.checked && tfm === "D"; draw(); };
+    $("#bss").onchange = (e) => { opts.showBases = e.target.checked; draw(); };
     $("#cons").onchange = (e) => { opts.showCons = e.target.checked && tfm === "D"; draw(); };
     $("#logs").onchange = (e) => { opts.log = e.target.checked; draw(); };
     $("#rsl").onchange = async (e) => { opts.rs = e.target.checked ? await rsLine(d) : null; store.set("bigrs", e.target.checked); draw(); };
     $$("#mas button").forEach((b) => (b.onclick = () => {
       b.classList.toggle("on"); opts.lines = $$("#mas button.on").map((x) => x.dataset.m); store.set("biglines", opts.lines); draw();
     }));
+    const wm = wlMeta()[r.s];
+    if (wm && wm.d) { opts.addedOn = wm.d; opts.addedAt = wm.c; }
     const myAnn = (await annData()).filter((x) => x.sym === r.s && x.kind !== "bm");
     $("#sp-ann-n").textContent = myAnn.length ? `${myAnn.length} in the last 45 days, newest first` : "";
     $("#sp-ann").innerHTML = myAnn.length ? `<div class="card an-card">${myAnn.map(annLine).join("")}</div>` : `<p class="muted">No filings in the last 45 days.</p>`;
@@ -910,7 +932,7 @@
   // ------------------------------------------------------------------ MARKET
   async function marketPage(tab, q) {
     if (!S.market) S.market = await getJSON("data/market.json");
-    const tabs = [["breadth", "Breadth"], ["rotation", "Rotation"], ["strength", "Strength"], ["indices", "Indices"], ["compare", "Compare"]];
+    const tabs = [["breadth", "Breadth"], ["rotation", "Rotation"], ["strength", "Strength map"], ["indices", "Indices"], ["compare", "Compare"]];
     tab = tab || "breadth";
     app().innerHTML = `<h1>Market</h1><div class="tabs">${tabs.map(([k, t]) => `<a class="tab ${k === tab ? "on" : ""}" href="#/market/${k}">${t}</a>`).join("")}</div><div id="mk"></div>`;
     const el = $("#mk");
@@ -1003,14 +1025,16 @@
   function strengthTab(el) {
     const sec = store.get("str_sec", "");
     const sectors = Array.from(new Set(S.rows.map((r) => r.sec).filter(Boolean))).sort();
-    const pts = S.rows.filter((r) => r.SM.liquid && r.SM.rs !== null && r.SM.rsMom !== null && (!sec || r.sec === sec));
+    const onlyWl = store.get("str_wl", false);
+    const pts = S.rows.filter((r) => (onlyWl ? wl().includes(r.s) : r.SM.liquid) && r.SM.rs !== null && r.SM.rsMom !== null && (!sec || r.sec === sec));
     el.innerHTML = `<div class="row" style="margin-bottom:10px"><label>Sector <select id="str-sec"><option value="">All</option>${sectors.map((s) => `<option ${s === sec ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
-      <span class="muted tiny">Every liquid stock: RS rating (x) vs its change over the last month (y). Click a dot to open the stock.</span></div>
+      <label class="tiny"><input type="checkbox" id="str-wl" ${onlyWl ? "checked" : ""}> My watchlist only</label>
+      <span class="muted tiny">${onlyWl ? "Your watchlist" : "Every liquid stock"}: RS rating (across) vs its change over the last month (up). Top right = strong and getting stronger. Click a dot to open the stock.</span></div>
       <div class="card mcard tall"><canvas id="str"></canvas></div>
       <div class="stats" style="margin-top:14px">${["pow", "turn", "cool", "fall"].map((qd) => `<div class="card stat"><b>${pts.filter((r) => quadrant(r.SM.rs, r.SM.rsMom) === qd).length}</b><span>${{ pow: "Powering up", turn: "Turning up", cool: "Cooling off", fall: "Falling back" }[qd]}</span></div>`).join("")}</div>`;
     const col = { pow: "#16a34a", turn: "#2563eb", cool: "#d97706", fall: "#dc2626" };
     const cv = $("#str");
-    const top = new Set(pts.slice().sort((a, b) => b.SM.rsMom - a.SM.rsMom).slice(0, 25).map((r) => r.s));
+    const top = new Set(onlyWl ? pts.map((r) => r.s) : pts.slice().sort((a, b) => b.SM.rsMom - a.SM.rsMom).slice(0, 25).map((r) => r.s));
     BChart.scatter(cv, pts.map((r) => ({ x: r.SM.rs, y: r.SM.rsMom, label: top.has(r.s) ? r.s : "", color: col[quadrant(r.SM.rs, r.SM.rsMom)], r: 2.5, sym: r.s })), { xmin: 1, xmax: 99, ysym: true });
     cv.onclick = (e) => {
       const g = cv._sc; if (!g) return;
@@ -1020,11 +1044,13 @@
       if (best) go("#/stock/" + encodeURIComponent(best.sym));
     };
     $("#str-sec").onchange = (e) => { store.set("str_sec", e.target.value); strengthTab(el); };
+    $("#str-wl").onchange = (e) => { store.set("str_wl", e.target.checked); strengthTab(el); };
   }
 
   function indicesTab(el) {
     const rows = (S.market.indices || []).map((x) => ({ name: x.name, tk: x.tk, c: x.c, r1d: x.r1d, r1w: x.r1w, r1m: x.r1m, r3m: x.r3m, r6m: x.r6m, r1y: x.r1y, rytd: x.rytd, rs: x.rs, rsMom: x.rsMom, vs50: x.vs50, vs200: x.vs200, fromHigh: x.fromHigh }));
-    el.innerHTML = `<p class="muted">Every NSE index Yahoo Finance carries with full history. RS = the index's weighted 3/6/9/12-month return ranked against all stocks. Click a name for its chart.</p><div id="ix-tbl"></div><div id="ix-chart"></div>`;
+    el.innerHTML = `<p class="ix-asof"><b>Prices as of the ${esc(new Date((S.market.asof || S.R.asof) + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }))} close</b> <span class="muted">· last updated ${esc(S.R.generated)}</span></p>
+      <p class="muted">Every NSE index we track, plus BSE Sensex and India VIX. RS = the index's weighted 3/6/9/12-month return ranked against all stocks. Click a name for its chart.</p><div id="ix-tbl"></div><div id="ix-chart"></div>`;
     sortableTable($("#ix-tbl"), [["name", "Index"], ["c", "Close"], ["r1d", "1D"], ["r1w", "1W"], ["r1m", "1M"], ["r3m", "3M"], ["r6m", "6M"], ["r1y", "1Y"], ["rytd", "YTD"], ["rs", "RS"], ["rsMom", "ΔRS"], ["vs50", "vs 50D"], ["vs200", "vs 200D"], ["fromHigh", "Off 52w high"]],
       rows, (k, v, row) => k === "name" ? `<a href="javascript:void 0" data-tk="${esc(row.tk)}">${esc(v)}</a>` : k === "c" ? n2(v) : k === "rs" || k === "rsMom" ? esc(v ?? "—") : k === "fromHigh" ? pct(-v) : `<span class="${cls(v)}">${pct(v)}</span>`, "heat", "r1m");
     el.onclick = async (e) => {
@@ -1073,8 +1099,21 @@
     const w = wl();
     const rule = playedRule();
     const scr = allScreens();
-    app().innerHTML = `<h1>Watchlist</h1><p class="muted">Saved in this browser only (nothing leaves your device). Star any stock to add it.</p><div class="cards" id="cards"></div>`;
-    if (!w.length) { $("#cards").outerHTML = `<p class="muted">Your watchlist is empty.</p>`; return; }
+    app().innerHTML = `<h1>Watchlist</h1><p class="muted">Saved in this browser only (nothing leaves your device). Star any stock to add it; the day you add it and its close that day are remembered.</p>
+      <div id="wl-tbl"></div><h2 style="margin-top:20px">Strength map <span class="muted tiny" style="font-weight:400">your stocks: RS rating (across) vs its change over the last month (up)</span></h2><div class="card mcard tall" id="wl-mapbox"><canvas id="wl-map"></canvas></div>
+      <h2 style="margin-top:20px">Cards</h2><div class="cards" id="cards"></div>`;
+    if (!w.length) { $("#cards").outerHTML = `<p class="muted">Your watchlist is empty.</p>`; $("#wl-mapbox").style.display = "none"; return; }
+    const meta = wlMeta();
+    const trs = w.map((sym) => S.bySym[sym]).filter(Boolean).map((r) => { const m = meta[r.s] || {}; return { s: r.s, n: r.n, added: m.d || "", at: m.c ?? null, c: r.c, since: m.c ? (r.c / m.c - 1) * 100 : null, rs: r.SM.rs, chg: r.chg }; });
+    sortableTable($("#wl-tbl"), [["s", "Stock"], ["n", "Name"], ["added", "Added on"], ["at", "Close then"], ["c", "Close now"], ["since", "Since added"], ["chg", "1D"], ["rs", "RS"]], trs,
+      (k, v) => (k === "s" ? `${star(v)} <a href="#/stock/${encodeURIComponent(v)}">${esc(v)}</a>` : k === "added" ? (v ? esc(new Date(v + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })) : '<span class="muted" title="Added before dates were recorded">—</span>') : k === "at" || k === "c" ? (v === null ? "—" : n2(v)) : k === "since" || k === "chg" ? `<span class="${cls(v)}">${v === null ? "—" : pct(v)}</span>` : esc(v ?? "—")), "", "added");
+    const pts = w.map((sym) => S.bySym[sym]).filter((r) => r && r.SM.rs !== null && r.SM.rsMom !== null);
+    const colQ = { pow: "#1a8a4a", turn: "#2563eb", cool: "#d99200", fall: "#d2392f" };
+    if (pts.length) {
+      const cv = $("#wl-map");
+      BChart.scatter(cv, pts.map((r) => ({ x: r.SM.rs, y: r.SM.rsMom, label: r.s, color: colQ[quadrant(r.SM.rs, r.SM.rsMom)], r: 4, sym: r.s })), { xmin: 1, xmax: 99, ysym: true, xsplit: 50 });
+      cv.onclick = (e) => { const g = cv._sc; if (!g) return; const rc = cv.getBoundingClientRect(); let best = null, bd = 100; for (const p of g.pts) { const dx = g.tx(p.x) - (e.clientX - rc.left), dy = g.ty(p.y) - (e.clientY - rc.top); const dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = p; } } if (best) go("#/stock/" + encodeURIComponent(best.sym)); };
+    } else $("#wl-mapbox").innerHTML = '<p class="muted" style="padding:12px">None of your stocks has an RS rating yet (it needs about a year of trading).</p>';
     const items = [];
     for (const sym of w) {
       const r = S.bySym[sym];
@@ -1320,7 +1359,7 @@
         <div><a href="#filings" class="lbl">Filings that matter</a><b id="h-fn">—</b><span class="muted tiny" id="h-fs">company announcements</span></div>
       </section>
 
-      <div class="h-head"><h2>Indices</h2><div class="seg" id="h-ir">${[[21, "1 month"], [63, "3 months"], [126, "6 months"], [252, "1 year"]].map(([v, t]) => `<button data-v="${v}" class="${v === range ? "on" : ""}">${t}</button>`).join("")}</div></div>
+      <div class="h-head"><h2>Indices <span class="muted tiny" style="font-weight:400">as of the ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} close</span></h2><div class="seg" id="h-ir">${[[21, "1 month"], [63, "3 months"], [126, "6 months"], [252, "1 year"]].map(([v, t]) => `<button data-v="${v}" class="${v === range ? "on" : ""}">${t}</button>`).join("")}</div></div>
       <div class="h-idx">${HOME_IDX.map(([tk, nm]) => { const x = idxRows[tk]; return `<div class="card h-ic" data-tk="${esc(tk)}">
           <div class="row" style="justify-content:space-between"><b>${esc(nm)}</b><span class="muted tiny">${tk === "^BSESN" ? "BSE" : "NSE"}</span></div>
           <div class="row" style="justify-content:space-between;align-items:baseline"><span class="h-px">${x ? fmt2(x.c) : "—"}</span><span class="${cls(x && x.r1d)}">${x ? pct(x.r1d, 2) : ""}</span></div>
