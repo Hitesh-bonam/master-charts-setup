@@ -9300,6 +9300,14 @@
 "FERROALLOYS": {
 "tried": "2026-12-12"
 },
+"FIBE": {
+"industry": "Credit Services",
+"mcap": null,
+"name": null,
+"sector": "Financial Services",
+"shares": null,
+"ts": "2026-12-17"
+},
 "FIBERWEB": {
 "industry": "Textile Manufacturing",
 "mcap": 735628160,
@@ -15957,6 +15965,9 @@
 "shares": 14933388,
 "ts": "2026-12-11"
 },
+"KRISHNAGVK": {
+"tried": "2026-12-17"
+},
 "KRITI": {
 "industry": "Building Products & Equipment",
 "mcap": 2507275776,
@@ -16265,6 +16276,14 @@
 },
 "LAKSHYA": {
 "tried": "2026-12-12"
+},
+"LALBABA": {
+"industry": "Railroads",
+"mcap": null,
+"name": null,
+"sector": "Industrials",
+"shares": null,
+"ts": "2026-12-17"
 },
 "LALITHAA": {
 "industry": "Luxury Goods",
@@ -32266,6 +32285,9 @@
 },
 "WATRANA": {
 "tried": "2026-12-12"
+},
+"WCART-RE": {
+"tried": "2026-12-17"
 },
 "WCIL": {
 "industry": "Integrated Freight & Logistics",
