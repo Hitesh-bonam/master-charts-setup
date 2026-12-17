@@ -4,9 +4,19 @@
 
   // ------------------------------------------------------------------ state & storage
   const S = { R: null, rows: [], bySym: {}, feed: null, market: null, breadth: null, charts: {}, bt: {} };
+  // Each user profile keeps its own copy of everything saved (watchlist, notes, screens, settings).
+  // The first profile ("Me") uses the original keys, so data saved before profiles existed stays with it.
+  const profiles = {
+    list() { try { const v = JSON.parse(localStorage.getItem("bp__profiles") || "null"); return Array.isArray(v) && v.length ? v : ["Me"]; } catch (e) { return ["Me"]; } },
+    current() { let c = null; try { c = localStorage.getItem("bp__profile"); } catch (e) { /* */ } const l = this.list(); return l.includes(c) ? c : l[0]; },
+    prefix(name) { const n = name || this.current(); return n === this.list()[0] ? "bp_" : "bp_u:" + n + ":"; },
+    save(l) { try { localStorage.setItem("bp__profiles", JSON.stringify(l)); } catch (e) { /* */ } },
+    use(name) { try { localStorage.setItem("bp__profile", name); } catch (e) { /* */ } },
+  };
   const store = {
-    get(k, d) { try { const v = localStorage.getItem("bp_" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem("bp_" + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+    get(k, d) { try { const v = localStorage.getItem(profiles.prefix() + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(profiles.prefix() + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+    del(k) { try { localStorage.removeItem(profiles.prefix() + k); } catch (e) { /* */ } },
   };
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -569,7 +579,7 @@
       <p class="muted tiny">The moving-average rule only counts after the price has closed above the line once. Played-out stocks stay listed for ${S.R.stages.played_lookback_sessions} sessions.</p></div>`;
     const v = (id) => { const x = $(id).value; return x === "" ? null : +x; };
     $("#po-save").onclick = () => { store.set("played", { below_pivot_pct: v("#po-d"), below_ma: v("#po-m"), gain_pct: v("#po-g"), atr_trail_mult: v("#po-a") }); rerender(); };
-    $("#po-reset").onclick = () => { try { localStorage.removeItem("bp_played"); } catch (e) { /* */ } rerender(); };
+    $("#po-reset").onclick = () => { store.del("played"); rerender(); };
   }
 
   const EDIT_FIELDS = ["baseWk", "baseDepth", "coil", "dry", "ud", "net", "ext", "level", "overhead", "squats", "shakeouts", "dryDepth", "tcount", "tdecr", "tlast",
@@ -851,7 +861,7 @@
       box.innerHTML = `<div class="card editor sp-rows">${Object.entries(all).map(([k, v]) => `<label class="tiny"><input type="checkbox" data-k="${k}" ${chosen.includes(k) ? "checked" : ""}> ${esc(v[0])}</label>`).join("")}
         <button class="btn small" id="rows-def">Default rows</button></div>`;
       $$("input", box).forEach((i) => (i.onchange = () => { const c = $$("input:checked", box).map((x) => x.dataset.k); store.set(keyName, c); done(true); }));
-      $("#rows-def", box).onclick = () => { try { localStorage.removeItem("bp_" + keyName); } catch (e) { /* */ } done(false); };
+      $("#rows-def", box).onclick = () => { store.del(keyName); done(false); };
     };
     const ordinal = (n) => n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
     const tabs = {
@@ -1213,7 +1223,7 @@
       sortableTable($("#cmp"), [["name", "Screen"], ["mult", "Multiple"], ["cagr", "CAGR"], ["dd", "Max DD"], ["trades", "Trades"], ["win", "Won"], ["gain", "Avg gain"], ["loss", "Avg loss"], ["pf", "Profit factor"], ["exp", "Per trade"]], rows,
         (k, v, r) => (k === "name" ? `<a href="#/backtest?s=${r.slug}">${esc(v)}</a>` : k === "mult" ? n2(v, 2) + "×" : k === "trades" ? v.toLocaleString() : k === "win" ? n2(v, 0) + "%" : k === "pf" ? (v ? n2(v, 2) : "—") : `<span class="${cls(v)}">${pct(v)}</span>`));
     };
-    $("#o-reset").onclick = () => { try { localStorage.removeItem("bp_bt_opts"); } catch (e) { /* */ } backtestPage(q); };
+    $("#o-reset").onclick = () => { store.del("bt_opts"); backtestPage(q); };
     runIt();
   }
 
@@ -1664,6 +1674,111 @@
     };
   }
 
+  // ------------------------------------------------------------------ recent alerts
+  // One alert per stock, per kind, on the day it happened (the daily build compares each day with the one before,
+  // so a stock that keeps forming or keeps climbing is not alerted again the next day).
+  const ALERT_KINDS = [["join", "New base forming"], ["bo", "Fresh breakout"], ["climb", "Climbing started"], ["played", "Played out"], ["other", "Squats, failed pokes, left a screen"]];
+  const alertKind = (k) => (["join", "bo", "climb", "played"].includes(k) ? k : "other");
+  function allAlerts() {
+    const by = new Map();
+    for (const [screen, evs] of Object.entries(S.feed || {})) {
+      for (const ev of evs || []) {
+        const key = ev.d + "|" + ev.s + "|" + ev.k;
+        const x = by.get(key);
+        if (x) { if (!x.screens.includes(screen)) x.screens.push(screen); }
+        else by.set(key, { ...ev, screens: [screen] });
+      }
+    }
+    const order = { bo: 0, climb: 1, join: 2, played: 3 };
+    return [...by.values()].sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : (order[a.k] ?? 9) - (order[b.k] ?? 9) || (a.s < b.s ? -1 : 1)));
+  }
+  function newAlertCount() {
+    const seen = store.get("alerts_seen", "");
+    const kinds = store.get("alerts_kinds", ["join", "bo", "climb", "played"]);
+    return allAlerts().filter((a) => a.d > seen && kinds.includes(alertKind(a.k))).length;
+  }
+  function updateAlertCount() { const el = $("#al-count"); if (el) { const n = newAlertCount(); el.textContent = n ? n : ""; } }
+  function alertsPage(q) {
+    const all = allAlerts();
+    const seenBefore = store.get("alerts_seen", "");
+    const kinds = store.get("alerts_kinds", ["join", "bo", "climb", "played"]);
+    const screen = q.get("screen") || "";
+    const onlyWl = store.get("alerts_wl", false);
+    const w = wl();
+    const items = all.filter((a) => kinds.includes(alertKind(a.k)) && (!screen || a.screens.includes(screen)) && (!onlyWl || w.includes(a.s)));
+    const latest = all.length ? all[0].d : "";
+    const nice = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    let html = `<h1>Recent alerts</h1>
+      <p class="muted">Every stock that started a new stage on one of the screens: a new base forming, a fresh breakout, the day it started climbing, or the day it played out.
+      Each stock is alerted once, on the day it happens — not again the next day while it stays in that stage. The last ${new Set(all.map((a) => a.d)).size || 0} market days are kept.</p>
+      <div class="card al-bar">
+        ${ALERT_KINDS.map(([k, t]) => `<label class="al-k"><input type="checkbox" data-k="${k}" ${kinds.includes(k) ? "checked" : ""}> <i class="k ${k === "other" ? "squat" : k}"></i>${esc(t)}</label>`).join("")}
+        <label>Screen <select id="al-screen"><option value="">All screens</option>${Object.keys(S.feed || {}).map((s) => `<option ${s === screen ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
+        <label><input type="checkbox" id="al-wl" ${onlyWl ? "checked" : ""}> My watchlist only</label>
+      </div>`;
+    if (!all.length) html += `<p class="muted">No alerts yet — they fill in from the second daily run.</p>`;
+    else if (!items.length) html += `<p class="muted">No alerts match these filters.</p>`;
+    let day = null;
+    for (const a of items.slice(0, 1500)) {
+      if (a.d !== day) {
+        if (day) html += `</div>`;
+        day = a.d;
+        const n = items.filter((x) => x.d === day).length;
+        html += `<h3 class="al-day">${esc(nice(day))} <span class="muted tiny">${n} alert${n === 1 ? "" : "s"}</span>${day > seenBefore ? ' <span class="al-new">NEW</span>' : ""}</h3><div class="card al-list">`;
+      }
+      const r = S.bySym[a.s];
+      html += `<div class="al-row"><i class="k ${esc(a.k)}"></i>${star(a.s)}<span class="al-tag ${esc(alertKind(a.k))}">${esc((ALERT_KINDS.find(([k]) => k === alertKind(a.k)) || [0, a.k])[1].split(",")[0])}</span>
+        <a class="al-sym" href="#/stock/${encodeURIComponent(a.s)}">${esc(a.s)}</a> <span class="al-t">${esc(a.t)}</span>
+        <span class="muted tiny al-sc">${a.screens.map(esc).join(" · ")}${r ? ` · now ${inr(r.c)}` : ""}</span></div>`;
+    }
+    if (day) html += `</div>`;
+    app().innerHTML = html;
+    $$(".al-k input").forEach((c) => (c.onchange = () => { store.set("alerts_kinds", $$(".al-k input").filter((x) => x.checked).map((x) => x.dataset.k)); alertsPage(q); updateAlertCount(); }));
+    $("#al-screen").onchange = (e) => go(e.target.value ? "#/alerts?screen=" + encodeURIComponent(e.target.value) : "#/alerts");
+    $("#al-wl").onchange = (e) => { store.set("alerts_wl", e.target.checked); alertsPage(q); };
+    if (latest) store.set("alerts_seen", latest);
+    updateAlertCount();
+  }
+
+  // ------------------------------------------------------------------ user profiles (like browser profiles)
+  function setupProfiles() {
+    const btn = $("#profile"), box = $("#pf-box");
+    if (!btn) return;
+    const cur = profiles.current();
+    btn.innerHTML = `<span class="pf-av">${esc(cur.slice(0, 1).toUpperCase())}</span><span class="pf-name">${esc(cur)}</span>`;
+    btn.title = "User: " + cur + " — switch user";
+    const draw = () => {
+      const l = profiles.list(), c = profiles.current();
+      box.innerHTML = `<div class="row" style="justify-content:space-between"><b>Who's using master.charts?</b><button class="icon-btn" id="pf-x">×</button></div>
+        <p class="muted tiny">Each user has their own watchlist, notes, screens and settings. Saved in this browser.</p>
+        ${l.map((n, i) => `<div class="pf-row ${n === c ? "on" : ""}"><button class="pf-pick" data-n="${esc(n)}"><span class="pf-av">${esc(n.slice(0, 1).toUpperCase())}</span>${esc(n)}${n === c ? ' <span class="muted tiny">· in use</span>' : ""}<span class="muted tiny pf-wl">${(() => { try { const v = JSON.parse(localStorage.getItem(profiles.prefix(n) + "watchlist") || "[]"); return v.length + " in watchlist"; } catch (e) { return ""; } })()}</span></button>${i > 0 ? `<button class="icon-btn pf-del" data-n="${esc(n)}" title="Delete this user and their saved data">🗑</button>` : ""}</div>`).join("")}
+        ${l.length < 8 ? `<div class="row pf-add"><input id="pf-new" maxlength="20" placeholder="New user's name"><button class="btn small primary" id="pf-add">Add user</button></div>` : ""}`;
+      $("#pf-x").onclick = () => (box.style.display = "none");
+      $$(".pf-pick", box).forEach((b) => (b.onclick = () => { if (b.dataset.n !== profiles.current()) { profiles.use(b.dataset.n); location.reload(); } else box.style.display = "none"; }));
+      $$(".pf-del", box).forEach((b) => (b.onclick = () => {
+        const n = b.dataset.n;
+        if (!confirm(`Delete user "${n}" and their watchlist, notes and settings? This can't be undone.`)) return;
+        const pre = profiles.prefix(n);
+        try { Object.keys(localStorage).filter((k) => k.startsWith(pre)).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* */ }
+        profiles.save(profiles.list().filter((x) => x !== n));
+        if (profiles.current() === n || n === c) { profiles.use(profiles.list()[0]); location.reload(); } else draw();
+      }));
+      const add = $("#pf-add");
+      if (add) {
+        const doAdd = () => {
+          const n = $("#pf-new").value.trim().replace(/[:]/g, "");
+          if (!n) return;
+          const l2 = profiles.list();
+          if (l2.some((x) => x.toLowerCase() === n.toLowerCase())) { $("#pf-new").value = ""; $("#pf-new").placeholder = "That name is taken"; return; }
+          profiles.save([...l2, n]); profiles.use(n); location.reload();
+        };
+        add.onclick = doAdd;
+        $("#pf-new").onkeydown = (e) => { if (e.key === "Enter") doAdd(); };
+      }
+    };
+    btn.onclick = () => { if (box.style.display === "block") { box.style.display = "none"; return; } draw(); box.style.display = "block"; };
+  }
+
   function go(hash) { if (location.hash === hash) rerender(); else location.hash = hash; }
   function rerender() { route(); }
 
@@ -1673,7 +1788,7 @@
     const q = new URLSearchParams(qs || "");
     const parts = path.split("/").filter(Boolean);
     const section = parts[0] || "home";
-    $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === ({ home: "home", s: "screens", stock: "screens", market: "market", backtest: "backtest", watchlist: "watchlist", learn: "learn" }[section] || "")));
+    $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === ({ home: "home", s: "screens", stock: "screens", market: "market", alerts: "alerts", backtest: "backtest", watchlist: "watchlist", learn: "learn" }[section] || "")));
     window.scrollTo({ top: section === "s" ? window.scrollY : 0 });
     try {
       if (section === "home") await homePage(q);
@@ -1682,6 +1797,7 @@
       else if (section === "market") await marketPage(parts[1], q);
       else if (section === "backtest") await backtestPage(q);
       else if (section === "watchlist") watchlistPage();
+      else if (section === "alerts") alertsPage(q);
       else if (section === "learn") learnPage();
       else screensPage(Object.values(S.R.screens)[0].slug, q);
     } catch (e) {
@@ -1697,11 +1813,12 @@
   });
 
   async function start() {
-    setupTips(); setupTheme(); setupSearch(); updateWlCount(); setupWhatsNew();
+    setupTips(); setupTheme(); setupSearch(); updateWlCount(); setupWhatsNew(); setupProfiles();
     try { await loadMain(); } catch (e) {
       app().innerHTML = `<div class="loading">No data yet. Run <code>python -m scanner.run</code> (or the GitHub Action) to build <code>docs/data/results.json</code>.</div>`;
       return;
     }
+    updateAlertCount();
     window.addEventListener("hashchange", route);
     route();
   }

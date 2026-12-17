@@ -332,3 +332,34 @@ body { font-size: 15px; color: var(--ink); }
 table.t th { color: var(--muted); }
 .ix-asof { margin: 4px 0 2px; }
 .sp-added { color: #8a6500; margin-top: 2px; }
+
+/* ---- recent alerts + user profiles */
+.k.climb { background: var(--climbing, #2563eb); }
+.al-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 12px; margin: 10px 0 6px; }
+.al-k { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.al-day { margin: 18px 0 6px; font-size: 15px; }
+.al-new { background: var(--down); color: #fff; font-size: 10px; padding: 1px 6px; border-radius: 9px; vertical-align: middle; }
+.al-list { padding: 0; }
+.al-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.al-row:last-child { border-bottom: 0; }
+.al-row .star { margin: 0; }
+.al-sym { font-weight: 600; min-width: 90px; }
+.al-t { flex: 1 1 340px; }
+.al-sc { flex: 0 0 auto; }
+.al-tag { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--chip); white-space: nowrap; min-width: 98px; text-align: center; }
+.al-tag.bo { background: var(--fresh); color: #fff; } .al-tag.join { background: var(--forming); color: #fff; }
+.al-tag.climb { background: var(--climbing, #2563eb); color: #fff; } .al-tag.played { background: var(--played); color: #fff; }
+.al-pill:empty { display: none; }
+.al-pill { background: var(--down); color: #fff; }
+.pf-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pf-av { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; flex: 0 0 auto; }
+.pf-box { width: 300px; }
+.pf-row { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
+.pf-row.on { background: var(--chip); }
+.pf-pick { flex: 1; display: flex; align-items: center; gap: 8px; background: none; border: 0; color: var(--ink); padding: 8px; cursor: pointer; text-align: left; font: inherit; }
+.pf-pick:hover { background: var(--chip); border-radius: 8px; }
+.pf-wl { margin-left: auto; }
+.pf-add { gap: 6px; margin-top: 8px; }
+.pf-add input { flex: 1; min-width: 0; }
+@media (max-width: 760px) { .pf-name { display: none; } }
+@media (max-width: 1100px) { .nav-long { display: none; } }

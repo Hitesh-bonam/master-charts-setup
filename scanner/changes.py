@@ -127,6 +127,13 @@ def events_for(stages: dict, prev: dict, rows_by_sym: dict, today: str, screens:
                     if sq and sq[-1] == today:
                         ev.append({"k": "squat", "s": sym, "t": f"squatted — pushed above its {_rs(m['pivot'])} pivot "
                                                                  f"during the day but closed back under at {_rs(close)}."})
+                elif stage == "climbing":
+                    e = info["ep"]
+                    if _was(before, "climbing") is None and pv:
+                        gain = (close / e["pivot"] - 1) * 100 if close else 0
+                        ev.append({"k": "climb", "s": sym, "t": f"started climbing — held its {e['label']} breakout "
+                                                                 f"past the fresh window; {gain:+.1f}% from the "
+                                                                 f"{_rs(e['pivot'])} pivot."})
                 elif stage == "played":
                     if info["off"] is not None and info["off"] == info["ep"]["since"]:      # fired today
                         ev.append({"k": "played", "s": sym, "t": f"played out — {info['why']}."})
@@ -137,7 +144,7 @@ def events_for(stages: dict, prev: dict, rows_by_sym: dict, today: str, screens:
             if was and sym not in forming_now and sym not in fresh_now:
                 why = why_left(rows_by_sym.get(sym), (screens or {}).get(screen))
                 ev.append({"k": "left", "s": sym, "t": f"left the screen ({was[-1]}) — {why}."})
-        order = {"bo": 0, "squat": 1, "fpoke": 2, "played": 3, "join": 4, "left": 5}
+        order = {"bo": 0, "climb": 1, "squat": 2, "fpoke": 3, "played": 4, "join": 5, "left": 6}
         ev.sort(key=lambda x: (order.get(x["k"], 9), x["s"]))
         for x in ev:
             x["d"] = today
