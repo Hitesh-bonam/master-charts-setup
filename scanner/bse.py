@@ -123,9 +123,17 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
     done = set(json.loads(BSE_DAYS.read_text())) if BSE_DAYS.exists() else set()
     from .data import _special_state                # weekend sessions (Muhurat, Budget day) traded on BSE too
     special = set(_special_state()["dates"])
+    cache = pd.read_parquet(BSE_FILE) if BSE_FILE.exists() else pd.DataFrame(columns=["date", "symbol", "open", "high", "low", "close", "prev", "volume", "value"])
+    # self-repair: a recent weekday marked done but with no BSE prices saved was fetched before BSE
+    # published it (an early run) — fetch it again
+    have = set(pd.to_datetime(cache["date"]).dt.strftime("%Y-%m-%d")) if len(cache) else set()
+    for d in pd.date_range(end - pd.Timedelta(days=7), end):
+        k = d.strftime("%Y-%m-%d")
+        if d.weekday() < 5 and k in done and k not in have:
+            done.discard(k)
+            log.info("BSE %s was marked fetched but has no prices — fetching it again", k)
     days = [d for d in pd.date_range(start, end) if (d.weekday() < 5 or d >= end - pd.Timedelta(days=60)
             or d.strftime("%Y-%m-%d") in special) and d.strftime("%Y-%m-%d") not in done]
-    cache = pd.read_parquet(BSE_FILE) if BSE_FILE.exists() else pd.DataFrame(columns=["date", "symbol", "open", "high", "low", "close", "prev", "volume", "value"])
     if not days:
         return cache
     log.info("BSE daily files: %d days to fetch", len(days))
@@ -145,9 +153,13 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
             if b is None:
                 unreachable += 1
                 continue
-            done.add(d.strftime("%Y-%m-%d"))
             if b.empty:
+                # no file: a holiday, or a day BSE has not published yet. Only an old day counts as done;
+                # a recent one is tried again next run (a run before BSE published once lost two days)
+                if (end - d).days > 7:
+                    done.add(d.strftime("%Y-%m-%d"))
                 continue
+            done.add(d.strftime("%Y-%m-%d"))
             has = b["isin"].str.startswith("IN")
             for c_, i_ in zip(b.loc[has, "code"], b.loc[has, "isin"]):
                 codes[c_] = i_
