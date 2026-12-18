@@ -71,6 +71,15 @@
       try { for (const k of this.keysOf(name)) localStorage.removeItem(k); for (const [k, v] of Object.entries(obj.data || {})) localStorage.setItem(pre + k, v); } catch (e) { /* */ }
       this.setLocalUpd(name, obj.updated || Date.now());
     },
+    // cloud + this browser's never-synced data: lists are joined, keyed things combined (the cloud wins a clash)
+    merge(cloud, local) {
+      const out = { ...local, ...cloud };
+      const P = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch (e) { return d; } };
+      if (local.watchlist) { const a = P(cloud.watchlist, []), b = P(local.watchlist, []); out.watchlist = JSON.stringify([...a, ...b.filter((x) => !a.includes(x))]); }
+      for (const k of ["wl_meta", "notes", "screens"]) if (local[k]) out[k] = JSON.stringify({ ...P(local[k], {}), ...P(cloud[k], {}) });
+      if (local.palerts) { const a = P(cloud.palerts, []), ids = new Set(a.map((x) => x.id)); out.palerts = JSON.stringify([...a, ...P(local.palerts, []).filter((x) => !ids.has(x.id))]); }
+      return out;
+    },
     status(state, msg) { this.state = state; this.msg = msg || ""; if (state === "ok") this.at = new Date(); const el = document.getElementById("pf-sync"); if (el) el.innerHTML = this.label(); const b = document.getElementById("profile"); if (b) b.classList.toggle("pf-err", state === "err"); },
     label() {
       if (!this.on) return "Saved in this browser only — cloud sync is not set up.";
@@ -140,7 +149,12 @@
         const name = profiles.current(), path = this.file(name);
         const cloud = await this.getFile(path);
         const mine = this.localUpd(name), hasLocal = this.keysOf(name).length > 0;
-        if (cloud && (cloud.updated || 0) > mine) { this.load(name, cloud); changed = true; }
+        if (cloud && !mine && hasLocal) {
+          // this browser holds data saved before sync existed: combine it with the cloud copy, never throw it away
+          const merged = this.merge(cloud.data || {}, this.dump(name).data);
+          const obj = { name, updated: Date.now(), data: merged };
+          this.load(name, obj); await this.putFile(path, obj); changed = true;
+        } else if (cloud && (cloud.updated || 0) > mine) { this.load(name, cloud); changed = true; }
         else if (hasLocal && (!cloud || mine > (cloud.updated || 0))) { if (!mine) this.setLocalUpd(name, Date.now()); await this.putFile(path, this.dump(name)); }
         this.status("ok");
       } catch (e) { this.status("err", e.name === "AbortError" ? "GitHub did not answer" : e.message || "offline"); }
