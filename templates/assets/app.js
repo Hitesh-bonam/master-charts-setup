@@ -1887,29 +1887,159 @@
     if (location.hash.includes("filings") || (q && q.get("f"))) $("#filings").scrollIntoView();
   }
   // ------------------------------------------------------------------ LEARN
-  function learnPage() {
+  // The anatomy of each screen's setup, drawn as a small chart; every concept card lights up its part of it.
+  // Every number comes from the live screen settings, so the page never disagrees with the screens.
+  function learnPage(q) {
     const scr = S.R.screens;
-    const ruleTxt = (rules) => Object.entries(rules).map(([k, [lo, hi]]) => `${labOf(k)} ${lo !== null && lo !== undefined ? (hi !== null && hi !== undefined ? `${lo} to ${hi}` : `≥ ${lo}`) : `≤ ${hi}`}`).join(" · ");
+    const U = S.R.universe;
+    const rule = (name, k) => ((scr[name] || {}).rules || {})[k] || [null, null];
+    const lo = (name, k, d) => (rule(name, k)[0] ?? d), hi = (name, k, d) => (rule(name, k)[1] ?? d);
+    const x = (v) => (+v).toString();
+    const VCP = "VCP", SKY = "Blue sky", MYB = "Multi-year breakouts", IPO = "IPO base";
+    const played = playedRule();
+    const ruleTxt = (rules) => Object.entries(rules).map(([k, [a, b]]) => `${labOf(k)} ${a !== null && a !== undefined ? (b !== null && b !== undefined ? `${a} to ${b}` : `≥ ${a}`) : `≤ ${b}`}`).join(" · ");
+
+    // ---- the four setups: intro line, the concepts (id, title, text) and the drawing
+    const KINDS = {
+      vcp: { name: VCP, label: "VCP", intro: "A market leader that pauses, then coils tighter and quieter until it breaks out.", concepts: [
+        ["up", "Prior uptrend", `It is already a leader before it rests: RS ${lo(VCP, "rs", 70)} or better.`],
+        ["base", "The base", `A real pause of ${lo(VCP, "baseWk", 3)}+ weeks that never falls more than ${hi(VCP, "baseDepth", 35)}% from its high.`],
+        ["con", "Contractions", `Each pull-back is smaller than the one before. The tightening dial: the daily range in the base's 2nd half is at most ${hi(VCP, "coil", 0.9)}× the 1st half's.`],
+        ["vol", "Volume dry-up", `Trading in the 2nd half fades to ${hi(VCP, "dry", 0.9)}× the 1st half or less: sellers are running out, while up days still carry more volume than down days.`],
+        ["piv", "The pivot", "The highest close of the base: the lid the price has to clear."],
+        ["bo", "Breakout", "A close above the pivot. The pattern is complete on that day."],
+        ["climb", "Climbing", "Sellers are gone and buyers lead. From here it moves through the same stages you see on the Screens page."]] },
+      sky: { name: SKY, label: "Blue sky", intro: "Basing at its all-time high: above every price it has ever traded, so every owner is in profit and nobody is waiting to sell into a rally.", concepts: [
+        ["sky", "Blue sky", "It sits at its all-time high. There is open sky above and no old price levels to fight through."],
+        ["trap", "No trapped sellers", "Everyone who owns it is in profit, so nobody is holding on just to sell at break-even."],
+        ["base", "Basing at the high", `A pause right under the all-time high by a leader (RS ${lo(SKY, "rs", 70)}+), coiling within ${Math.abs(lo(SKY, "ext", -20))}% of the trigger.`],
+        ["piv", "The pivot", "The all-time high itself is the ceiling to clear."],
+        ["bo", "Breakout", "A close into new highs: price discovering ground it has never traded on."],
+        ["climb", "Climbing", "With no overhead supply the air is clean. The same stages as on the Screens page follow."]] },
+      myb: { name: MYB, label: "Multi-year", intro: "A base of a year or more finally releasing: a long, slow coil turning back up.", concepts: [
+        ["base", "The long wait", `${lo(MYB, "baseWk", 52)}+ weeks inside the base. The longer the build-up, the bigger the move it can feed.`],
+        ["ma", "Above the 200-day line", "Price is back above its long-term average: the downtrend is over."],
+        ["up", "Strength returning", `RS ${lo(MYB, "rs", 60)}+: it is beating most of the market again, not just bouncing.`],
+        ["piv", "The pivot", `The old lid, with price coiling within ${Math.abs(lo(MYB, "ext", -20))}% of it.`],
+        ["bo", "Breakout", "A close through a lid that held for a year or longer."],
+        ["climb", "Climbing", "Years of supply have been absorbed. The same stages as on the Screens page follow."]] },
+      ipo: { name: IPO, label: "IPO base", intro: "A young company's first proper base after listing: the first time it sets up.", concepts: [
+        ["list", "Recently listed", `Listed under ${hi(IPO, "listedWk", 50)} weeks ago: too young for a long record, and often still under-owned.`],
+        ["base", "Its first real base", `The first proper pause: ${lo(IPO, "baseWk", 3)}+ weeks, never deeper than ${hi(IPO, "baseDepth", 35)}%. There is no RS rule here, because RS needs about a year of prices.`],
+        ["ma", "Holding its 50-day line", "Above its 50-day average: the young uptrend is intact."],
+        ["piv", "The pivot", `The top of that first base, with price coiling within ${Math.abs(lo(IPO, "ext", -20))}% of it.`],
+        ["bo", "Breakout", "A close above it, often the start of a young stock's first big run."],
+        ["climb", "Climbing", "The same stages as on the Screens page, from its first setup on."]] },
+    };
+    const kind = KINDS[q && q.get("k")] ? q.get("k") : "vcp";
+    const K = KINDS[kind];
+
+    // ---- the drawing (viewBox 640 × 300): price path, base box, pivot line, volume, labels; groups by concept id
+    const g = (id, inner) => `<g class="an-g" data-c="${id}">${inner}</g>`;
+    const t = (xx, yy, s, cls = "") => `<text x="${xx}" y="${yy}" class="an-t ${cls}">${s}</text>`;
+    const vols = (bars) => bars.map(([xx, h, up]) => `<rect x="${xx}" y="${292 - h}" width="9" height="${h}" class="${up ? "an-vu" : "an-vd"}"/>`).join("");
+    const SVG = {
+      vcp: () =>
+        g("up", `<path d="M20 230 L60 205 L95 185 L130 150 L160 120" class="an-p"/>${t(28, 250, "prior uptrend")}`) +
+        g("base", `<rect x="160" y="88" width="250" height="122" rx="6" class="an-box"/>${t(232, 228, "FORMING A BASE", "an-cap")}`) +
+        g("con", `<path d="M160 100 L200 190 L240 104 L280 160 L320 108 L350 140 L380 110 L400 124" class="an-p"/>${t(196, 205, "−25%", "an-sm")}${t(276, 176, "−15%", "an-sm")}${t(346, 156, "−8%", "an-sm")}${t(300, 82, "swings tighten", "an-sm")}`) +
+        g("piv", `<line x1="150" y1="98" x2="600" y2="98" class="an-pv"/>${t(430, 92, "pivot — the lid it must clear")}`) +
+        g("bo", `<path d="M400 124 L430 96 L450 70" class="an-p an-bo"/>${t(440, 116, "BREAKOUT ↑", "an-cap an-up")}`) +
+        g("climb", `<path d="M450 70 L480 78 L510 52 L540 60 L580 30 L610 22" class="an-p"/>${t(520, 82, "CLIMBING", "an-cap")}`) +
+        g("vol", vols([[165, 40, 0], [185, 34, 0], [205, 30, 1], [225, 26, 1], [245, 22, 0], [265, 20, 1], [285, 16, 0], [305, 14, 1], [325, 12, 1], [345, 10, 0], [365, 9, 1], [385, 8, 1], [435, 46, 1], [455, 34, 1]]) + t(170, 255, "volume dries up in the base — buying stays the heavier side", "an-sm")),
+      sky: () =>
+        g("sky", `<rect x="120" y="14" width="500" height="64" rx="6" class="an-sky"/>${t(250, 50, "OPEN SKY — nothing ever traded up here", "an-cap")}`) +
+        `<path d="M20 250 L60 220 L100 200 L140 150 L170 98" class="an-p"/>` +
+        g("trap", `${t(24, 274, "every owner is in profit")}<path d="M20 262 L170 262" class="an-line"/>`) +
+        g("base", `<rect x="170" y="88" width="250" height="90" rx="6" class="an-box"/><path d="M170 98 L210 160 L250 104 L290 140 L330 104 L370 124 L410 106" class="an-p"/>${t(230, 196, "BASING AT THE HIGH", "an-cap")}`) +
+        g("piv", `<line x1="150" y1="98" x2="600" y2="98" class="an-pv"/>${t(424, 114, "the all-time high = its pivot")}`) +
+        g("bo", `<path d="M410 106 L440 92 L460 66" class="an-p an-bo"/>${t(452, 136, "BREAKOUT ↑", "an-cap an-up")}`) +
+        g("climb", `<path d="M460 66 L500 70 L530 44 L570 50 L610 24" class="an-p"/>${t(540, 92, "CLIMBING", "an-cap")}`),
+      myb: () =>
+        `<path d="M20 60 L60 90 L100 150 L130 200" class="an-p an-dim"/>` +
+        g("base", `<rect x="130" y="96" width="330" height="140" rx="6" class="an-box"/><path d="M130 200 L160 230 L190 180 L220 220 L250 170 L280 205 L310 150 L340 180 L370 130 L400 150 L430 110 L455 118" class="an-p"/>${t(200, 254, "52+ WEEKS IN A BASE", "an-cap")}`) +
+        g("ma", `<path d="M60 120 C160 210 300 230 460 150 S560 110 620 96" class="an-ma"/>${t(486, 166, "200-day line")}`) +
+        g("up", `${t(352, 92, "turning back up", "an-sm")}<path d="M370 130 L430 110" class="an-p an-hl2"/>`) +
+        g("piv", `<line x1="20" y1="104" x2="620" y2="104" class="an-pv"/>${t(30, 98, "pivot — the lid of a very old base")}`) +
+        g("bo", `<path d="M455 118 L480 96 L500 74" class="an-p an-bo"/>${t(474, 136, "BREAKOUT ↑", "an-cap an-up")}`) +
+        g("climb", `<path d="M500 74 L530 80 L560 54 L610 34" class="an-p"/>${t(540, 96, "CLIMBING", "an-cap")}`),
+      ipo: () =>
+        g("list", `<line x1="60" y1="40" x2="60" y2="270" class="an-line"/>${t(66, 268, "listing day")}<path d="M60 150 L80 120 L100 104" class="an-p"/>`) +
+        g("base", `<rect x="100" y="96" width="230" height="110" rx="6" class="an-box"/><path d="M100 104 L140 180 L180 120 L220 160 L260 112 L300 132 L325 112" class="an-p"/>${t(140, 224, "ITS FIRST REAL BASE", "an-cap")}`) +
+        g("ma", `<path d="M80 200 C160 196 250 180 330 150 S480 110 620 70" class="an-ma"/>${t(360, 170, "50-day line — holding above it")}`) +
+        g("piv", `<line x1="90" y1="104" x2="600" y2="104" class="an-pv"/>${t(350, 98, "pivot — the top of its first base")}`) +
+        g("bo", `<path d="M325 112 L350 92 L370 70" class="an-p an-bo"/>${t(380, 128, "BREAKOUT ↑", "an-cap an-up")}`) +
+        g("climb", `<path d="M370 70 L410 78 L450 50 L500 56 L560 30 L610 24" class="an-p"/>${t(470, 84, "CLIMBING", "an-cap")}`),
+    };
+
+    // ---- the funnel and the stages (numbers from the live settings)
+    const funnel = [
+      ["The liquidity floor", `Market cap ₹${U.min_mcap_cr} cr+ and a median day of ₹${U.min_turnover_cr} cr+ traded: only names that really trade every day.`],
+      ["A leader in an uptrend", `RS ${lo(VCP, "rs", 70)}+, above its 50- and 200-day lines, within ${hi(VCP, "fromHigh", 30)}% of its 52-week high.`],
+      ["A real base", `${lo(VCP, "baseWk", 3)}+ weeks old and never deeper than ${hi(VCP, "baseDepth", 35)}%.`],
+      ["Coiling quietly", `Daily range ≤ ${hi(VCP, "coil", 0.9)}× and volume ≤ ${hi(VCP, "dry", 0.9)}× the base's first half.`],
+    ];
+    const playedTxt = [played.below_pivot_pct ? `a close ${played.below_pivot_pct}% under the pivot` : "", played.below_ma ? `a close under the ${played.below_ma}-day line` : "", played.gain_pct ? `a gain of ${played.gain_pct}%` : "", played.atr_trail_mult ? `a ${played.atr_trail_mult}× ATR trailing stop` : ""].filter(Boolean).join(" or ") || "your played-out rule";
+    const stages = [
+      ["forming", "Forming", "Pausing in a tightening range under its lid."],
+      ["fresh", "Breaks out", "Closes above the pivot."],
+      ["fresh", "Fresh breakout", `The first ${S.R.stages.fresh_sessions || 5} sessions after the breakout.`],
+      ["climbing", "Climbing", "The breakout is holding."],
+      ["played", "Played out", `Fell back by the played-out rule (now: ${playedTxt}).`],
+    ];
+
     app().innerHTML = `<div class="learn">
       <h1>How it works</h1>
-      <p>Every trading day after the NSE close, a free GitHub Action downloads end-of-day prices for every NSE equity (EQ and BE series — new listings are added automatically the day they appear on NSE's list), finds the bases each stock has built, decides which screens it fits and at what stage, and publishes this site.</p>
-      <h2>What is a base?</h2>
-      <p>A base starts on a <b>peak close</b> — a close higher than every close after it. That close is the base's <b>pivot</b> (its "lid"). The base lasts until a close goes above the pivot: the <b>breakout</b>. Bases nest: a stock pulling back from an all-time high is in a level-1 base (blue sky — no one above is waiting to sell); a smaller base that forms on the right side of it, with a higher low, is an inner base (level 2, 3…). A close that clears several lids breaks out of all of them. A base needs to be older than ${S.R.stages ? "about 2 weeks" : ""} before it counts.</p>
-      <p>Bases are numbered <b>B1, B2 …</b> in the order they broke out; the count starts over whenever the stock closes under its 200-day average. A late-stage base (B5+) fails more often than an early one.</p>
-      <h2>The measures</h2>
-      <table class="t">${Object.entries(F).map(([k, [t, u, d]]) => `<tr><td><b>${esc(t)}</b>${u ? ` <span class="muted">(${esc(u)})</span>` : ""}</td><td>${esc(d)}</td></tr>`).join("")}</table>
-      <h2>Stages</h2><ul>${STAGES.map((s) => `<li><b>${STAGE_NAME[s]}</b> — ${esc(STAGE_TIP[s])}</li>`).join("")}</ul>
-      <p>The played-out rule can be changed on the screens page (pivot %, moving average, profit target, ATR trail).</p>
-      <h2>Marks on the charts</h2><ul>
-        <li><b>Squat</b> (hollow amber ring) — the day's high went above the pivot but the close fell back under it.</li>
-        <li><b>Failed poke</b> (red dot) — closed above the base's highest close, never cleared its highest high, and closed back inside within 10 sessions.</li>
-        <li><b>Shakeout</b> (blue dot under the candle) — undercut the base's low so far, closed back above it, and was never closed under again.</li>
-        <li><b>HVQ / HVY / HVE</b> — the highest volume of the quarter / the year / ever.</li></ul>
-      <h2>The screens</h2>${Object.entries(scr).map(([k, v]) => `<h3>${esc(k)}</h3><p>${esc(v.blurb || "")}</p><p class="muted tiny">${esc(ruleTxt(v.rules))}</p>`).join("")}
-      <p>Every screen also needs the liquidity floor: market cap ≥ ₹${S.R.universe.min_mcap_cr} cr, median daily turnover ≥ ₹${S.R.universe.min_turnover_cr} cr, price ≥ ₹${S.R.universe.min_price}, and at least ${S.R.universe.min_history_days} sessions of history (IPO base excepted). You can build your own screens with "+ New screen" — they are saved in your browser.</p>
-      <h2>RS rating</h2><p>Each stock's 3, 6, 9 and 12-month returns are weighted 40/20/20/20 and ranked against every NSE stock that day, from 1 (weakest) to 99 (strongest).</p>
-      <h2>Data</h2><p>Stock list: NSE's EQUITY_L and sec_list (price bands). Index membership: niftyindices.com. Prices, sectors and share counts: Yahoo Finance (free, end of day, sometimes off by a day around splits). All-time highs include monthly history before 2012. Educational only — not investment advice.</p>
+      <p class="lead">We run a handful of screens, and each one hunts a different kind of setup. Pick one to see its anatomy: what it looks for, and why.</p>
+      <div class="lrn-pills">${Object.entries(KINDS).map(([k, v]) => `<a class="lrn-pill ${k === kind ? "on" : ""}" href="#/learn?k=${k}">${esc(v.label)}</a>`).join("")}</div>
+      <div class="card lrn-anat">
+        <div class="lrn-anat-h"><h2>The anatomy of a breakout</h2><p>${esc(K.intro)} <span class="muted">Tap a concept to light it up on the chart.</span></p></div>
+        <div class="lrn-anat-b">
+          <svg viewBox="0 0 640 300" class="an-svg" role="img" aria-label="Anatomy of a ${esc(K.label)} breakout">${SVG[kind]()}</svg>
+          <ol class="lrn-cons">${K.concepts.map(([id, h, d], i) => `<li data-c="${id}"><b><span class="lrn-n">${i + 1}</span>${esc(h)}</b><span>${esc(d)}</span></li>`).join("")}</ol>
+        </div>
+        <p class="muted tiny" style="margin:8px 0 0">Rules of this screen right now: ${esc(ruleTxt((scr[K.name] || {}).rules || {}))}. <a href="#/s/${esc((scr[K.name] || {}).slug || "")}">See today's ${esc(K.name)} list →</a></p>
+      </div>
+
+      <h2 class="lrn-sec">How we narrow the market down <span class="muted">from the whole market to a handful</span></h2>
+      <p>The same checks run across the whole market every evening: a stock earns its place, it doesn't land on a hunch. Every number below is a dial you can move with <b>Edit screen</b>.</p>
+      <div class="lrn-funnel">${funnel.map(([h, d], i) => `<div class="card lrn-step" style="--w:${100 - i * 9}%"><span class="lrn-n big">${i + 1}</span><div><b>${esc(h)}</b><p>${esc(d)}</p></div></div>`).join("")}</div>
+      <div class="card lrn-cta"><div><b>Don't take our word for it.</b><p class="muted">Test every screen on years of data, with your own stop, exit and position rules.</p></div><a class="btn primary" href="#/backtest">Backtest →</a></div>
+
+      <h2 class="lrn-sec">After the breakout <span class="muted">forming, breaking out, climbing, played out</span></h2>
+      <p>Once a stock clears its pivot, the screens follow what the price does next, stage by stage. These are the stages you see on every screen.</p>
+      <div class="lrn-stages">${stages.map(([c, h, d], i) => `<div class="lrn-stage"><span class="lrn-dot" style="background:var(--${c})">${i + 1}</span><b>${esc(h)}</b><p>${esc(d)}</p></div>`).join("")}</div>
+      <p class="muted tiny">A stock can sit in two stages at once: an older breakout that played out stays under Played out while a newer one is fresh or climbing. You can change the played-out rule on any screen page (pivot %, moving average, profit target, ATR trail).</p>
+
+      <h2 class="lrn-sec">Under the hood</h2>
+      <p>Every trading day after the NSE close, a free GitHub Action takes the official NSE end-of-day file for every listed equity (new listings join the day they appear), plus BSE-only stocks, finds the bases each stock has built, decides which screens it fits and at what stage, and publishes this site. While the market is open, prices also refresh every 30 minutes (delayed up to about 20 minutes).</p>
+      <h3>What is a base?</h3>
+      <p>A base starts on a <b>peak close</b>: a close higher than every close after it. That close is the base's <b>pivot</b> (its lid). The base lasts until a close goes above the pivot: the <b>breakout</b>. Bases nest. A stock pulling back from an all-time high is in a level-1 base (blue sky: nobody above is waiting to sell). A smaller base that forms on its right side, with a higher low, is an inner base (level 2, 3 …) with its own lower pivot.</p>
+      <p>Bases are numbered <b>B1, B2 …</b> in the order they appear; the count starts again after the stock closes twice in a row under its 200-day average. A late-stage base (B5+) fails more often than an early one.</p>
+      <h3>The measures</h3>
+      <table class="t">${Object.entries(F).map(([k, [tt, u, d]]) => `<tr><td><b>${esc(tt)}</b>${u ? ` <span class="muted">(${esc(u)})</span>` : ""}</td><td>${esc(d)}</td></tr>`).join("")}</table>
+      <h3>Marks on the charts</h3><ul>
+        <li><b>Squat</b> (hollow amber ring): the day's high went above the pivot but the close fell back under it.</li>
+        <li><b>Failed poke</b> (red dot): closed above the base's highest close, never cleared its highest high, and closed back inside within 10 sessions.</li>
+        <li><b>Shakeout</b> (blue dot under the candle): undercut the base's low, closed back above it, and was never closed under again.</li>
+        <li><b>HVQ / HVY / HVE</b>: the highest volume of the quarter / the year / ever.</li></ul>
+      <h3>Every screen's rules</h3>${Object.entries(scr).map(([k, v]) => `<p><b>${esc(k)}</b> — ${esc(v.blurb || "")}<br><span class="muted tiny">${esc(ruleTxt(v.rules))}</span></p>`).join("")}
+      <p>Every screen also needs the liquidity floor: market cap ≥ ₹${U.min_mcap_cr} cr, median daily turnover ≥ ₹${U.min_turnover_cr} cr and price ≥ ₹${U.min_price}. A rule is checked on the value as shown (a tightening of 0.904 shows as 0.90× and passes "≤ 0.90"). Build your own screens with <b>+ New screen</b>.</p>
+      <h3>RS rating</h3><p>Each stock's 3, 6, 9 and 12-month returns are weighted 40/20/20/20 and ranked against every NSE stock that day, from 1 (weakest) to 99 (strongest).</p>
+      <h3>Alerts, watchlist and users</h3><ul>
+        <li><b>Recent alerts</b>: every new base, fresh breakout, start of a climb and played-out stock, once, on the day it happens.</li>
+        <li><b>Price alerts</b>: a stock and a level; you are told the first time it touches or closes beyond it.</li>
+        <li><b>Watchlist</b>: remembers the day and price you added each stock, with its health at the last close.</li>
+        <li><b>Users</b>: each user's watchlist, alerts, notes and settings are kept apart${sync.on ? " and saved to your GitHub, the same on every device" : ""}.</li></ul>
+      <h3>Data</h3><p>Stock list: NSE's EQUITY_L and price bands. Index membership: niftyindices.com. Prices: NSE's and BSE's daily files, with Yahoo Finance as a fallback and for intraday prices. Sectors and share counts: Yahoo Finance. Educational only, not investment advice.</p>
     </div>`;
+
+    // light up a concept on the drawing
+    const svg = $(".an-svg");
+    const light = (id) => { $$(".lrn-cons li").forEach((li) => li.classList.toggle("on", li.dataset.c === id)); svg.classList.toggle("focus", !!id); $$(".an-g", svg).forEach((gg) => gg.classList.toggle("hl", gg.dataset.c === id)); };
+    $$(".lrn-cons li").forEach((li) => { li.onclick = () => light(li.classList.contains("on") ? null : li.dataset.c); li.onmouseenter = () => light(li.dataset.c); });
+    $(".lrn-cons").onmouseleave = () => { const on = $(".lrn-cons li.on.pinned"); if (!on) light(null); };
+    $$(".an-g", svg).forEach((gg) => (gg.onclick = () => light(gg.dataset.c)));
   }
 
   // ------------------------------------------------------------------ search
@@ -2256,7 +2386,7 @@
       else if (section === "watchlist") watchlistPage();
       else if (section === "alerts") alertsPage(q);
       else if (section === "price-alerts") priceAlertsPage(q);
-      else if (section === "learn") learnPage();
+      else if (section === "learn") learnPage(q);
       else screensPage(Object.values(S.R.screens)[0].slug, q);
     } catch (e) {
       if (myRoute !== routeSeq) return;        // the user already moved to another page: drop this one quietly

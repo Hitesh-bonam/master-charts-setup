@@ -407,3 +407,51 @@ table.t th { color: var(--muted); }
 }
 .pf-sync { margin: 2px 0 8px; padding: 6px 8px; border-radius: 8px; background: var(--chip); }
 .pf-btn.pf-err .pf-av { background: var(--down); }
+
+/* ---- How it works (anatomy, funnel, stages) */
+.learn .lead { font-size: 16px; color: var(--muted); }
+.lrn-pills { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+.lrn-pill { padding: 7px 16px; border-radius: 999px; border: 1px solid var(--line); text-decoration: none; color: var(--ink); font-weight: 600; background: var(--card); }
+.lrn-pill.on { background: var(--ink); color: var(--card); border-color: var(--ink); }
+.lrn-anat { padding: 16px 18px; }
+.lrn-anat-h h2 { margin: 0 0 4px; }
+.lrn-anat-b { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 10px; }
+.an-svg { width: 100%; height: auto; background: var(--bg); border-radius: 10px; border: 1px solid var(--line); }
+.an-p { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.an-p.an-dim { stroke: var(--muted); stroke-dasharray: 4 4; }
+.an-p.an-bo { stroke: var(--up); stroke-width: 3.2; }
+.an-box { fill: color-mix(in srgb, var(--forming) 9%, transparent); stroke: color-mix(in srgb, var(--forming) 45%, transparent); stroke-dasharray: 5 4; }
+.an-sky { fill: color-mix(in srgb, var(--ma1) 10%, transparent); stroke: none; }
+.an-pv { stroke: var(--up); stroke-width: 1.6; stroke-dasharray: 7 5; }
+.an-ma { fill: none; stroke: var(--ma4); stroke-width: 2.2; }
+.an-line { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 4; }
+.an-vu { fill: color-mix(in srgb, var(--up) 55%, transparent); } .an-vd { fill: color-mix(in srgb, var(--down) 45%, transparent); }
+.an-t { font: 500 11px system-ui, sans-serif; fill: var(--muted); }
+.an-t.an-cap { font-weight: 700; letter-spacing: .06em; fill: var(--ink); font-size: 10.5px; }
+.an-t.an-sm { font-size: 10px; } .an-t.an-up { fill: var(--up); }
+.an-g { transition: opacity .2s; cursor: pointer; }
+.an-svg.focus .an-g { opacity: .22; } .an-svg.focus .an-g.hl { opacity: 1; }
+.an-svg.focus .an-g.hl .an-p, .an-svg.focus .an-g.hl .an-pv, .an-svg.focus .an-g.hl .an-ma { stroke-width: 3.4; }
+.lrn-cons { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.lrn-cons li { padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; transition: border-color .15s, background .15s; }
+.lrn-cons li span:last-child { color: var(--muted); font-size: 13px; }
+.lrn-cons li:hover, .lrn-cons li.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+.lrn-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--chip); font-size: 11px; font-weight: 700; margin-right: 7px; }
+.lrn-n.big { width: 30px; height: 30px; font-size: 14px; background: var(--accent); color: #fff; flex: 0 0 auto; margin: 0; }
+.lrn-sec { margin-top: 30px; } .lrn-sec .muted { font-size: 14px; font-weight: 400; margin-left: 6px; }
+.lrn-funnel { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 12px 0; }
+.lrn-step { width: var(--w); display: flex; gap: 12px; align-items: center; padding: 11px 14px; }
+.lrn-step p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.lrn-cta { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; margin: 14px 0; }
+.lrn-cta p { margin: 2px 0 0; }
+.lrn-stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 12px 0; position: relative; }
+.lrn-stage { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.lrn-stage p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.lrn-dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+.lrn-stage b { display: block; }
+@media (max-width: 760px) {
+  .lrn-anat-b { grid-template-columns: 1fr; }
+  .lrn-stages { grid-template-columns: 1fr 1fr; }
+  .lrn-step { width: 100%; }
+  .lrn-cta { flex-direction: column; align-items: flex-start; }
+}
