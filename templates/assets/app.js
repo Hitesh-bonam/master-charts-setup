@@ -15,8 +15,138 @@
   };
   const store = {
     get(k, d) { try { const v = localStorage.getItem(profiles.prefix() + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem(profiles.prefix() + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
-    del(k) { try { localStorage.removeItem(profiles.prefix() + k); } catch (e) { /* */ } },
+    set(k, v) { try { localStorage.setItem(profiles.prefix() + k, JSON.stringify(v)); } catch (e) { /* private mode */ } sync.touch(); },
+    del(k) { try { localStorage.removeItem(profiles.prefix() + k); } catch (e) { /* */ } sync.touch(); },
+  };
+
+  // ------------------------------------------------------------------ profile sync through a private GitHub repo
+  // window.MC_SYNC = {repo, token} comes from assets/sync-config.js (written at build time from the PROFILE_TOKEN
+  // secret). Each profile is one file, profiles/<name>.json = {name, updated, data: {key: raw value}}; the list of
+  // profiles is profiles/_list.json. The newer copy wins (cloud or this browser); every change is saved within seconds.
+  const sync = {
+    cfg: (typeof window !== "undefined" && window.MC_SYNC && window.MC_SYNC.token && window.MC_SYNC.repo) ? window.MC_SYNC : null,
+    shas: {}, timer: null, busy: null, state: "off", msg: "", at: null, ready: false, dirty: false,
+    get on() { return !!this.cfg; },
+    file(name) { return "profiles/" + (String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "user") + ".json"; },
+    updKey(name) { return "bp__upd:" + name; },
+    localUpd(name) { try { return +(localStorage.getItem(this.updKey(name)) || 0); } catch (e) { return 0; } },
+    setLocalUpd(name, t) { try { localStorage.setItem(this.updKey(name), String(t)); } catch (e) { /* */ } },
+    b64(s) { return btoa(unescape(encodeURIComponent(s))); },
+    unb64(s) { return decodeURIComponent(escape(atob(String(s).replace(/\n/g, "")))); },
+    async api(path, opt = {}) {
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
+      try {
+        return await fetch(`${this.cfg.api || "https://api.github.com"}/repos/${this.cfg.repo}/contents/${path}`, { ...opt, cache: "no-store", signal: ctl.signal,
+          headers: { Authorization: "Bearer " + this.cfg.token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(opt.body ? { "Content-Type": "application/json" } : {}) } });
+      } finally { clearTimeout(tm); }
+    },
+    async getFile(path) {
+      const r = await this.api(path + "?t=" + Date.now());
+      if (r.status === 404) { delete this.shas[path]; return null; }
+      if (!r.ok) throw new Error("GitHub said " + r.status);
+      const j = await r.json(); this.shas[path] = j.sha;
+      return JSON.parse(this.unb64(j.content));
+    },
+    async putFile(path, obj, retry = true) {
+      const body = { message: `${obj.name || "profiles"}: saved from master.charts`, content: this.b64(JSON.stringify(obj)) };
+      if (this.shas[path]) body.sha = this.shas[path];
+      const r = await this.api(path, { method: "PUT", body: JSON.stringify(body) });
+      if ((r.status === 409 || r.status === 422) && retry) { try { await this.getFile(path); } catch (e) { /* */ } return this.putFile(path, obj, false); }
+      if (!r.ok) throw new Error("GitHub said " + r.status);
+      const j = await r.json(); this.shas[path] = j.content && j.content.sha;
+    },
+    keysOf(name) {
+      const pre = profiles.prefix(name), first = pre === "bp_";
+      const out = [];
+      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre) && !(first && (k.startsWith("bp__") || k.startsWith("bp_u:") || k === "bp_theme"))) out.push(k); } } catch (e) { /* */ }
+      return out;
+    },
+    dump(name) {
+      const pre = profiles.prefix(name), data = {};
+      for (const k of this.keysOf(name)) data[k.slice(pre.length)] = localStorage.getItem(k);
+      return { name, updated: this.localUpd(name) || Date.now(), data };
+    },
+    load(name, obj) {
+      const pre = profiles.prefix(name);
+      try { for (const k of this.keysOf(name)) localStorage.removeItem(k); for (const [k, v] of Object.entries(obj.data || {})) localStorage.setItem(pre + k, v); } catch (e) { /* */ }
+      this.setLocalUpd(name, obj.updated || Date.now());
+    },
+    status(state, msg) { this.state = state; this.msg = msg || ""; if (state === "ok") this.at = new Date(); const el = document.getElementById("pf-sync"); if (el) el.innerHTML = this.label(); const b = document.getElementById("profile"); if (b) b.classList.toggle("pf-err", state === "err"); },
+    label() {
+      if (!this.on) return "Saved in this browser only — cloud sync is not set up.";
+      if (this.state === "ok") return `☁ Saved to your GitHub · ${this.at ? this.at.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : ""} — opens the same on any device`;
+      if (this.state === "saving") return "☁ Saving…";
+      if (this.state === "err") return `⚠ Not saved to GitHub yet (${esc(this.msg)}). Your changes are kept here and will be sent again.`;
+      return "☁ Connecting…";
+    },
+    touch() {                                    // a change in this browser: stamp it, save it soon
+      if (!this.ready) return;
+      this.setLocalUpd(profiles.current(), Date.now());
+      this.dirty = true;
+      if (!this.on) return;
+      clearTimeout(this.timer); this.status("saving");
+      this.timer = setTimeout(() => this.push(), 2500);
+    },
+    async push() {
+      if (!this.on) return;
+      if (this.busy) { await this.busy; }
+      const name = profiles.current();
+      this.busy = (async () => {
+        try { this.dirty = false; await this.putFile(this.file(name), this.dump(name)); this.status("ok"); }
+        catch (e) { this.dirty = true; this.status("err", /fetch|network/i.test(e.message || "") ? "can't reach GitHub — offline?" : e.message || "offline"); clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 30000); }
+      })();
+      await this.busy; this.busy = null;
+    },
+    async flush() { if (this.on && this.dirty) { clearTimeout(this.timer); await this.push(); } },
+    deleted() { try { return JSON.parse(localStorage.getItem("bp__deleted") || "[]"); } catch (e) { return []; } },
+    forget(name) { const d = this.deleted(); if (!d.includes(name)) d.push(name); try { localStorage.setItem("bp__deleted", JSON.stringify(d)); localStorage.removeItem(this.updKey(name)); } catch (e) { /* */ } },
+    unforget(name) { try { localStorage.setItem("bp__deleted", JSON.stringify(this.deleted().filter((x) => x !== name))); } catch (e) { /* */ } },
+    async pushList() {
+      if (!this.on) return;
+      try {
+        const cur = await this.getFile("profiles/_list.json").catch(() => null);
+        const mine = profiles.list();
+        const deleted = [...new Set([...((cur && cur.deleted) || []), ...this.deleted()])].filter((n) => !mine.includes(n));
+        await this.putFile("profiles/_list.json", { name: "profile list", profiles: mine, deleted, updated: Date.now() });
+      } catch (e) { this.status("err", e.message); }
+    },
+    async remove(name) {
+      if (!this.on) return;
+      const p = this.file(name);
+      try { if (!this.shas[p]) await this.getFile(p); if (this.shas[p]) await this.api(p, { method: "DELETE", body: JSON.stringify({ message: `${name}: deleted from master.charts`, sha: this.shas[p] }) }); delete this.shas[p]; } catch (e) { /* the list no longer names it */ }
+    },
+    // at start (and when the tab comes back): bring this browser and GitHub to the newer copy
+    async pull() {
+      if (!this.on) { this.ready = true; return false; }
+      let changed = false;
+      try {
+        const lst = await this.getFile("profiles/_list.json");
+        const local = profiles.list();
+        if (lst && Array.isArray(lst.profiles)) {
+          const gone = new Set([...(lst.deleted || []), ...this.deleted()]);
+          gone.delete(local[0]);                                  // the first user is never removed
+          let merged = [...local, ...lst.profiles.filter((n) => !local.includes(n))].filter((n) => !gone.has(n));
+          for (const n of local.filter((x) => gone.has(x))) {     // deleted on another device: drop its data here too
+            const pre = profiles.prefix(n);
+            try { Object.keys(localStorage).filter((k) => k.startsWith(pre)).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* */ }
+          }
+          if (merged.join("|") !== local.join("|")) {
+            const cur = profiles.current();
+            profiles.save(merged); changed = true;
+            if (!merged.includes(cur)) profiles.use(merged[0]);
+          }
+          if (merged.join("|") !== lst.profiles.join("|")) await this.pushList();
+        } else await this.pushList();
+        const name = profiles.current(), path = this.file(name);
+        const cloud = await this.getFile(path);
+        const mine = this.localUpd(name), hasLocal = this.keysOf(name).length > 0;
+        if (cloud && (cloud.updated || 0) > mine) { this.load(name, cloud); changed = true; }
+        else if (hasLocal && (!cloud || mine > (cloud.updated || 0))) { if (!mine) this.setLocalUpd(name, Date.now()); await this.putFile(path, this.dump(name)); }
+        this.status("ok");
+      } catch (e) { this.status("err", e.name === "AbortError" ? "GitHub did not answer" : e.message || "offline"); }
+      this.ready = true;
+      return changed;
+    },
   };
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -2056,17 +2186,21 @@
     const draw = () => {
       const l = profiles.list(), c = profiles.current();
       box.innerHTML = `<div class="row" style="justify-content:space-between"><b>Who's using master.charts?</b><button class="icon-btn" id="pf-x">×</button></div>
-        <p class="muted tiny">Each user has their own watchlist, notes, screens and settings. Saved in this browser.</p>
+        <p class="muted tiny">Each user has their own watchlist, price alerts, notes, screens and settings.</p>
+        <p class="tiny pf-sync" id="pf-sync">${sync.label()}</p>
         ${l.map((n, i) => `<div class="pf-row ${n === c ? "on" : ""}"><button class="pf-pick" data-n="${esc(n)}"><span class="pf-av">${esc(n.slice(0, 1).toUpperCase())}</span>${esc(n)}${n === c ? ' <span class="muted tiny">· in use</span>' : ""}<span class="muted tiny pf-wl">${(() => { try { const v = JSON.parse(localStorage.getItem(profiles.prefix(n) + "watchlist") || "[]"); return v.length + " in watchlist"; } catch (e) { return ""; } })()}</span></button>${i > 0 ? `<button class="icon-btn pf-del" data-n="${esc(n)}" title="Delete this user and their saved data">🗑</button>` : ""}</div>`).join("")}
         ${l.length < 8 ? `<div class="row pf-add"><input id="pf-new" maxlength="20" placeholder="New user's name"><button class="btn small primary" id="pf-add">Add user</button></div>` : ""}`;
       $("#pf-x").onclick = () => (box.style.display = "none");
-      $$(".pf-pick", box).forEach((b) => (b.onclick = () => { if (b.dataset.n !== profiles.current()) { profiles.use(b.dataset.n); location.reload(); } else box.style.display = "none"; }));
-      $$(".pf-del", box).forEach((b) => (b.onclick = () => {
+      $$(".pf-pick", box).forEach((b) => (b.onclick = async () => { if (b.dataset.n !== profiles.current()) { b.disabled = true; await sync.flush(); profiles.use(b.dataset.n); location.reload(); } else box.style.display = "none"; }));
+      $$(".pf-del", box).forEach((b) => (b.onclick = async () => {
         const n = b.dataset.n;
-        if (!confirm(`Delete user "${n}" and their watchlist, notes and settings? This can't be undone.`)) return;
+        if (!confirm(`Delete user "${n}" and their watchlist, notes and settings on every device? This can't be undone.`)) return;
+        b.disabled = true;
         const pre = profiles.prefix(n);
         try { Object.keys(localStorage).filter((k) => k.startsWith(pre)).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* */ }
         profiles.save(profiles.list().filter((x) => x !== n));
+        sync.forget(n);
+        await sync.remove(n); await sync.pushList();
         if (profiles.current() === n || n === c) { profiles.use(profiles.list()[0]); location.reload(); } else draw();
       }));
       const add = $("#pf-add");
@@ -2076,7 +2210,8 @@
           if (!n) return;
           const l2 = profiles.list();
           if (l2.some((x) => x.toLowerCase() === n.toLowerCase())) { $("#pf-new").value = ""; $("#pf-new").placeholder = "That name is taken"; return; }
-          profiles.save([...l2, n]); profiles.use(n); location.reload();
+          add.disabled = true;
+          (async () => { await sync.flush(); sync.unforget(n); profiles.save([...l2, n]); await sync.pushList(); profiles.use(n); location.reload(); })();
         };
         add.onclick = doAdd;
         $("#pf-new").onkeydown = (e) => { if (e.key === "Enter") doAdd(); };
@@ -2123,7 +2258,15 @@
   });
 
   async function start() {
+    await sync.pull();                       // this user's saved data from GitHub (or this browser's newer copy up to GitHub)
     setupTips(); setupTheme(); setupSearch(); updateWlCount(); setupWhatsNew(); setupProfiles();
+    // another device may have changed this user: check again whenever the tab comes back; save before it goes away
+    document.addEventListener("visibilitychange", async () => {
+      if (!sync.on) return;
+      if (document.visibilityState === "hidden") { if (sync.dirty) sync.push(); return; }
+      if (sync.dirty) return;
+      if (await sync.pull()) { updateWlCount(); if (typeof updateAlertCount === "function") { updateAlertCount(); updatePaCount(); } setupProfiles(); rerender(); }
+    });
     try { await loadMain(); } catch (e) {
       app().innerHTML = `<div class="loading">No data yet. Run <code>python -m scanner.run</code> (or the GitHub Action) to build <code>docs/data/results.json</code>.</div>`;
       return;

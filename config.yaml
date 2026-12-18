@@ -10,6 +10,10 @@ site:
   chart_months: 9              # how much history a stock card's chart shows
   chart_sessions: 1300         # daily bars shipped per stock (≈ 5 years) for the stock page
   timezone: "Asia/Kolkata"
+  # User profiles sync across devices through this PRIVATE GitHub repository (one file per profile).
+  # The site needs a fine-grained token with Contents read/write on this one repository, saved as the
+  # Actions secret PROFILE_TOKEN of this repo. With no secret the profiles stay in each browser only.
+  profile_repo: "Hitesh-bonam/master-charts-profiles"
 
 # ---------------------------------------------------------------------------
 universe:

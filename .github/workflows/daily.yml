@@ -91,6 +91,8 @@ jobs:
           ls -la data | head -40
 
       - name: Scan
+        env:
+          MC_PROFILE_TOKEN: ${{ secrets.PROFILE_TOKEN }}   # optional: turns on profile sync (see config.yaml site.profile_repo)
         run: |
           ARGS="--backtest ${{ inputs.backtest || 'auto' }}"
           if [ "${{ inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi

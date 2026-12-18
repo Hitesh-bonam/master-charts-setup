@@ -405,3 +405,5 @@ table.t th { color: var(--muted); }
   .h-ft td:first-child { min-width: 120px; }
   .pf-box, .wn-box { right: 8px; left: 8px; width: auto; }
 }
+.pf-sync { margin: 2px 0 8px; padding: 6px 8px; border-radius: 8px; background: var(--chip); }
+.pf-btn.pf-err .pf-av { background: var(--down); }

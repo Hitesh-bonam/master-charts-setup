@@ -4,7 +4,9 @@
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
 import shutil
 import time
 
@@ -28,6 +30,12 @@ def build_site(cfg: dict | None = None) -> None:
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
     (DOCS / ".nojekyll").write_text("", encoding="utf-8")       # serve files as-is
+    # profile sync: the repository and its token reach the browser only when the PROFILE_TOKEN secret is set
+    token = os.environ.get("MC_PROFILE_TOKEN", "").strip()
+    repo = (cfg["site"].get("profile_repo") or "").strip()
+    sync = {"repo": repo, "token": token} if token and repo else None
+    (dst / "sync-config.js").write_text(f"window.MC_SYNC = {json.dumps(sync)};\n", encoding="utf-8")
+    log.info("profile sync %s", f"on ({repo})" if sync else "off (no PROFILE_TOKEN secret)")
     log.info("site built into %s", DOCS)
 
 
