@@ -904,7 +904,7 @@
     $("#notes-btn").onclick = () => {
       const box = $("#notes-box");
       if (box.innerHTML) { box.innerHTML = ""; return; }
-      box.innerHTML = `<div class="card editor"><b>Your notes on ${esc(r.s)}</b> <span class="muted tiny">saved in this browser only</span>
+      box.innerHTML = `<div class="card editor"><b>Your notes on ${esc(r.s)}</b> <span class="muted tiny">${sync.on ? "saved for " + esc(profiles.current()) + ", on every device" : "saved in this browser only"}</span>
         <textarea id="notes-t" rows="4" style="width:100%;margin-top:6px">${esc(store.get("notes", {})[r.s] || "")}</textarea></div>`;
       $("#notes-t").oninput = (e) => { const all = store.get("notes", {}); if (e.target.value.trim()) all[r.s] = e.target.value; else delete all[r.s]; store.set("notes", all); $("#notes-btn").textContent = all[r.s] ? "Notes ✎" : "Notes"; };
       $("#notes-t").focus();
@@ -1415,7 +1415,7 @@
     const w = wl();
     const rule = playedRule();
     const scr = allScreens();
-    app().innerHTML = `<h1>Watchlist</h1><p class="muted">Saved in this browser only (nothing leaves your device). Star any stock to add it; the day you add it and its close that day are remembered.</p>
+    app().innerHTML = `<h1>Watchlist</h1><p class="muted">${sync.on ? `Saved for <b>${esc(profiles.current())}</b> on your GitHub — the same on every device.` : "Saved in this browser only."} Star any stock to add it; the day you add it and its close that day are remembered.</p>
       <div id="wl-sum"></div><div id="wl-tbl"></div><h2 style="margin-top:20px">Strength map <span class="muted tiny" style="font-weight:400">your stocks: RS rating (across) vs its change over the last month (up)</span></h2><div class="card mcard tall" id="wl-mapbox"><canvas id="wl-map"></canvas></div>
       <h2 style="margin-top:20px">Cards</h2><div class="cards" id="cards"></div>`;
     if (!w.length) { $("#cards").outerHTML = `<p class="muted">Your watchlist is empty.</p>`; $("#wl-mapbox").style.display = "none"; return; }
@@ -2124,7 +2124,7 @@
     app().innerHTML = `<h1>Price alerts</h1>
       <p class="muted">Add a stock and a price. From the day you add it, every day's candle is checked: you're told the first time the price touches the level or closes beyond it.
       During market hours the delayed live prices (updated every 30 minutes) are checked too; a "closes" alert waits for the day's close.
-      Alerts are saved for <b>${esc(profiles.current())}</b> in this browser. There is no set limit: thousands fit.</p>
+      Alerts are saved for <b>${esc(profiles.current())}</b> ${sync.on ? "on your GitHub, the same on every device" : "in this browser"}. There is no set limit: thousands fit.</p>
       <div class="card pa-form">
         <label>Stock <input id="pa-s" list="pa-syms" value="${esc(pre)}" placeholder="e.g. ARMEE" autocomplete="off" spellcheck="false"></label>
         <datalist id="pa-syms">${S.rows.map((r) => `<option value="${esc(r.s)}">${esc(r.n)}</option>`).join("")}</datalist>
