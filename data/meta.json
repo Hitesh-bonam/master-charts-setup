@@ -3028,6 +3028,14 @@
 "shares": 24734690,
 "ts": "2026-12-12"
 },
+"ATOMBERG": {
+"industry": "Consumer Electronics",
+"mcap": null,
+"name": null,
+"sector": "Technology",
+"shares": null,
+"ts": "2026-12-18"
+},
 "ATUL": {
 "industry": "Specialty Chemicals",
 "mcap": 148131512320,
@@ -22436,6 +22444,14 @@
 "sector": "Consumer Defensive",
 "shares": 13563428,
 "ts": "2026-12-12"
+},
+"PRISMOYO": {
+"industry": "Lodging",
+"mcap": null,
+"name": null,
+"sector": "Consumer Cyclical",
+"shares": null,
+"ts": "2026-12-18"
 },
 "PRISMX": {
 "industry": "Capital Markets",
