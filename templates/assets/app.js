@@ -840,7 +840,8 @@
   // ------------------------------------------------------------------ STOCK PAGE
   // moving-average buttons on the stock chart
   const BIG_MAS = [
-    "ema9", "ema20", "ema21",
+    "ema9", "ema21",
+    // "ema20",                                        // taken off on request: EMA 21 is used instead
     // "sma10", "sma20", "sma50", "sma150", "sma200",   // simple MAs: taken off the stock chart on request (uncomment to bring back)
   ];
   async function stockPage(sym) {
@@ -923,7 +924,7 @@
     // chart
     const D = await chartOf(sym);
     const cvRef = { cv: $("#big") };
-    const opts = { bars: 252, lines: ((l) => (l.length ? l : ["ema9", "ema20"]))(store.get("biglines", ["ema9", "ema20"]).filter((m) => BIG_MAS.includes(m))), showCons: true, showBases: true };
+    const opts = { bars: 252, lines: ((l) => (l.length ? l : ["ema9", "ema21"]))(store.get("biglines", ["ema9", "ema21"]).filter((m) => BIG_MAS.includes(m))), showCons: true, showBases: true };
     const pivotNow = r.f.length ? r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot : null;
     let tfm = store.get("bigtf", "D"), d = D;
     const agg = (mode) => {
@@ -1089,7 +1090,7 @@
     function stageMoves() {
       const freshN = S.R.stages.fresh_sessions || 5;
       const now = [], ev = [];
-      const bn = (c) => `B${c.x.num}`;
+      const bn = (c) => (c.x.num ? `B${c.x.num}` : "");
       cols.forEach((c, i) => {
         const M = c.M, pv = inr(c.pivot);
         if (c.kind === "f") {
@@ -1142,9 +1143,9 @@
         const el = $("#sp-tab");
         el.innerHTML = `<div class="card sm-moves"><div class="sm-h"><b>${esc(r.n)}</b><div class="muted tiny">Stage moves · the last 12 months</div></div>
           <p class="muted tiny" style="margin:6px 0 10px">${nBo ? `${nBo} breakout${nBo === 1 ? "" : "s"} in the last 12 months.` : "No breakouts in the last 12 months."}</p>
-          ${now.map((x) => `<div class="mv-now" data-i="${x.i}"><span class="mv-chev">›</span><div><div><span class="muted tiny">Now</span> <b style="color:var(--${x.st})">${esc(STAGE_NAME[x.st])}</b> · ${esc(x.h)} <span class="pill tiny">${esc(x.b)}</span></div><div class="tiny"><b>${esc(x.s)}</b></div><div class="muted tiny">${esc(x.t)}</div></div></div>`).join("")}
+          ${now.map((x) => `<div class="mv-now" data-i="${x.i}"><span class="mv-chev">›</span><div><div><span class="muted tiny">Now</span> <b style="color:var(--${x.st})">${esc(STAGE_NAME[x.st])}</b> · ${esc(x.h)} ${x.b ? `<span class="pill tiny">${esc(x.b)}</span>` : ""}</div><div class="tiny"><b>${esc(x.s)}</b></div><div class="muted tiny">${esc(x.t)}</div></div></div>`).join("")}
           ${!now.length ? `<p class="muted tiny">Nothing live right now: no open base and no breakout still holding.</p>` : ""}
-          <div class="mv-list">${ev.map((x) => `<div class="mv-ev" data-i="${x.i}"><div class="mv-d">${esc(dm(x.d))}</div><i class="k ${x.k === "climb" ? "climb" : x.k === "shake" ? "join" : x.k}"></i><div><b>${esc(x.h)}</b> <span class="muted tiny">B${cols[x.i].x.num}</span><div class="tiny">${esc(x.t)}</div></div></div>`).join("")}</div>
+          <div class="mv-list">${ev.map((x) => `<div class="mv-ev" data-i="${x.i}"><div class="mv-d">${esc(dm(x.d))}</div><i class="k ${x.k === "climb" ? "climb" : x.k === "shake" ? "join" : x.k}"></i><div><b>${esc(x.h)}</b> ${cols[x.i].x.num ? `<span class="muted tiny">B${cols[x.i].x.num}</span>` : ""}<div class="tiny">${esc(x.t)}</div></div></div>`).join("")}</div>
           <p class="muted tiny">Tap a line to see that base on the chart. Dates are market days; “played out” follows your played-out rule (${esc(Object.entries(rule).filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => ({ below_pivot_pct: `${v}% under the pivot`, below_ma: `under the ${v}-day line`, gain_pct: `+${v}%`, atr_trail_mult: `${v}× ATR trail` }[k] || "")).filter(Boolean).join(", ") || "none")}).</p></div>`;
         $$(".mv-now, .mv-ev", el).forEach((x) => (x.onclick = () => { $$(".mv-now, .mv-ev", el).forEach((y) => y.classList.toggle("sel", y.dataset.i === x.dataset.i)); markCol(cols[+x.dataset.i]); }));
       },
