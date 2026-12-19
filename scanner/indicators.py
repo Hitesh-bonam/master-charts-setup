@@ -119,7 +119,7 @@ class Panel:
             return own
         b = self.bse_value.reindex(index=self.dates, columns=self.symbols)
         if self.nse_first is not None:
-            first = self.nse_first.reindex(self.symbols)
+            first = pd.to_datetime(self.nse_first.reindex(self.symbols), errors="coerce")
             on_nse = pd.DataFrame(self.dates.values[:, None] >= first.values[None, :].astype("datetime64[ns]"),
                                   index=self.dates, columns=self.symbols)
             b = b.where(on_nse)

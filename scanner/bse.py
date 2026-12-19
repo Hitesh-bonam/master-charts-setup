@@ -251,7 +251,8 @@ def pre_nse_bars(cache: pd.DataFrame, prices: pd.DataFrame, min_days: int = 20, 
 
 def attach(stocks: pd.DataFrame, cal, cfg: dict, asof=None):
     """BSE for the pipeline: (stocks + BSE bars before each NSE listing, BSE cache or None, first NSE day)."""
-    nse_first = stocks.groupby("symbol")["date"].min()
+    # dates can arrive as numbers when a day falls back to Yahoo: make them real dates first
+    nse_first = pd.to_datetime(stocks.groupby("symbol")["date"].min(), errors="coerce")
     if not cfg["data"].get("bse", True) or not BSE_FILE.exists():
         return stocks, None, nse_first
     cache = pd.read_parquet(BSE_FILE)
