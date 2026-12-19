@@ -366,6 +366,7 @@
       if (!((has(lo) && x < lo - 1e-9) || (has(hi) && x > hi + 1e-9))) continue;
       if (k === "tt") out.push("does not pass the Minervini trend template");
       else if (k === "tdecr") out.push("its pullbacks do not each get shallower");
+      else if (k === "listedWk") out.push(x > (hi ?? Infinity) ? `listed ${Math.round(x)} weeks ago; this screen is for stocks listed under ${v(k, hi).replace(" wk", "")} weeks` : `listed only ${Math.round(x)} weeks ago; needs ${v(k, lo)}`);
       else if (k === "level" && lo === 1 && hi === 1) out.push(`the base is not at the all-time high (it is a level-${Math.round(x)} inner base)`);
       else out.push(`${labOf(k)} is ${v(k, x)}, ${need}`);
     }
@@ -373,7 +374,11 @@
   }
   /** why a stock is not on a screen: the open base that misses by the fewest rules */
   function whyNot(r, sc) {
-    if (!r.f.length) return ["no open base right now (it is at a new high, or its base is under 2 weeks old)"];
+    // rules about the stock itself (listing age, RS, moving averages, liquidity) come first: they fail whatever its bases
+    const smRules = Object.fromEntries(Object.entries(sc.rules || {}).filter(([k]) => S.R.fields.sm.includes(k)));
+    const stockWhy = failReasons({ ...r.SM }, { ...sc, rules: smRules });
+    if (!r.f.length) return [...stockWhy, ...(stockWhy.length ? [] : ["no open base right now (it is at a new high, or its base is under 2 weeks old)"])];
+    if (stockWhy.length) return stockWhy;
     let best = null;
     for (const f of r.f) { const w = failReasons({ ...r.SM, ...f.M }, sc); if (!best || w.length < best.w.length) best = { f, w }; }
     return best.w.length ? best.w.map((x) => `${best.f.label}: ${x}`) : [];
@@ -860,7 +865,16 @@
     const stRows = Object.entries(scr).map(([k, sc]) => {
       const st = stageOf(r, sc, rule);
       const why = st.length ? [] : whyNot(r, sc);
-      return `<tr><td><a href="#/s/${sc.slug}">${esc(k)}</a></td><td>${st.length ? st.map((x) => `<span class="pill" style="background:var(--${x.stage});color:#fff">${STAGE_NAME[x.stage]}</span> ${esc(x.stage === "forming" ? x.base.label : x.ep.label)}${x.why ? " — " + esc(x.why) : ""}`).join("<br>")
+      // live stages first; a played-out breakout next to a live one is marked as the earlier breakout, each with its date
+      const ord = { forming: 0, fresh: 1, climbing: 2, played: 3 };
+      const live = st.some((x) => x.stage !== "played" && x.stage !== "forming");
+      const dd = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "");
+      const line = (x) => {
+        const lab = x.stage === "forming" ? x.base.label : x.ep.label;
+        const when = x.stage === "forming" ? `under ${inr(x.M.pivot)}` : `${x.stage === "played" && live ? "earlier breakout, " : "broke out "}${dd(x.ep.bo)} over ${inr(x.ep.pivot)}`;
+        return `<div class="st-line"><span class="st-badge st-${x.stage}">${STAGE_NAME[x.stage]}</span><span class="st-lab">${esc(lab)}</span><span class="muted st-when">${esc(when)}${x.why ? " · " + esc(x.why) : ""}</span></div>`;
+      };
+      return `<tr><td><a href="#/s/${sc.slug}">${esc(k)}</a></td><td>${st.length ? st.slice().sort((a, b) => ord[a.stage] - ord[b.stage]).map(line).join("")
         : `<span class="muted">Not on this screen</span>${why.length ? `<div class="tiny muted sp-why">${why.slice(0, 3).map(esc).join("<br>")}${why.length > 3 ? `<br>+${why.length - 3} more` : ""}</div>` : ""}`}</td></tr>`;
     }).join("");
     const notes = store.get("notes", {});

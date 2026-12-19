@@ -630,3 +630,12 @@ table.t tbody tr:hover td { background: var(--hover); }
 .bt-grid .card { overflow-x: auto; }
 .bt-two > * { min-width: 0; overflow-x: auto; }
 @media (max-width: 760px) { .bt-two { grid-template-columns: minmax(0, 1fr) !important; } }
+.st-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 3px 0; }
+.st-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.st-forming { background: color-mix(in srgb, var(--forming) 14%, transparent); color: var(--forming); }
+.st-fresh { background: color-mix(in srgb, var(--fresh) 15%, transparent); color: var(--fresh); }
+.st-climbing { background: color-mix(in srgb, var(--climbing) 15%, transparent); color: var(--climbing); }
+.st-played { background: var(--chip); color: var(--muted); }
+.st-lab { font-weight: 500; }
+.st-when { font-size: 13px; }
+.nav .pill:empty { display: none; }
