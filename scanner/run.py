@@ -180,6 +180,36 @@ def _bse_only_symbols(cfg) -> list[str]:
     return sorted(meta.get("symbols", {}).values())
 
 
+def _all_stocks(p, nse_syms: set, bse_only: set, bse_val, names: dict, meta: dict, shares, asof: str) -> dict:
+    """{asof, rows: [[symbol, name, exchanges (1 NSE, 2 BSE, 3 both), close, 1-day %, turnover cr, mcap cr,
+    sector, last trade day]]} for every stock that traded in the last 10 sessions."""
+    close = p.close.iloc[-10:]
+    turn = p.turnover_cr.iloc[-10:]
+    bse_recent = (bse_val.iloc[-10:].fillna(0).sum() > 0) if bse_val is not None else None
+    rows = []
+    for sym in close.columns:
+        col = close[sym].dropna()
+        if col.empty:
+            continue
+        on_nse = sym in nse_syms and sym not in bse_only
+        on_bse = sym in bse_only or bool(bse_recent is not None and bse_recent.get(sym, False))
+        if not (on_nse or on_bse):
+            continue
+        c = float(col.iloc[-1])
+        full = p.close[sym].dropna()
+        prev = float(full.iloc[-2]) if len(full) >= 2 else None
+        sh = shares.get(sym) if shares is not None else None
+        t_ = turn[sym].dropna()
+        m = meta.get(sym) or {}
+        rows.append([sym, names.get(sym) or sym, (1 if on_nse else 0) + (2 if on_bse else 0), round(c, 2),
+                     round((c / prev - 1) * 100, 2) if prev else None,
+                     round(float(t_.iloc[-1]), 2) if len(t_) else None,
+                     round(float(sh) * c / 1e7, 1) if sh and sh == sh else None,
+                     m.get("sector"), col.index[-1].strftime("%Y-%m-%d")])
+    log.info("all-stocks list: %d (NSE %d, BSE %d)", len(rows), sum(1 for r in rows if r[2] & 1), sum(1 for r in rows if r[2] & 2))
+    return {"asof": asof, "rows": rows}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--force", action="store_true", help="run even on weekends / NSE holidays")
@@ -294,6 +324,7 @@ def main(argv=None):
             sym_set |= set(extra)
             names.update({s_: names.get(s_) or s_ for s_ in extra})
             log.info("stocks no longer on NSE kept in: %d", len(extra))
+    bse_only_syms: set = set()
     if cfg["data"].get("bse_only", True):
         only, only_names = bse_mod.only_bars()
         if len(only):
@@ -309,6 +340,7 @@ def main(argv=None):
             symbols = symbols + extra
             sym_set |= set(extra)
             names.update({s_: only_names.get(s_) or s_ for s_ in extra})
+            bse_only_syms = set(extra)
             log.info("BSE-only stocks added: %d", len(extra))
     prices = data_mod.panels(stocks)
     shares = pd.Series({s: (m or {}).get("shares") for s, m in meta.items()}, dtype="float64")
@@ -317,6 +349,19 @@ def main(argv=None):
     sm = StockMeasures(p)
     dates = p.dates
     asof = dates[-1].strftime("%Y-%m-%d")
+    # every stock trading on NSE or BSE, for the NSE / BSE lists on the Screens page (never stops the build)
+    try:
+        from . import exchange_lists as xl_mod
+        only_map = json.loads(bse_mod.ONLY_META.read_text(encoding="utf-8")).get("symbols", {}) if bse_mod.ONLY_META.exists() else {}
+        lists = None if args.offline else xl_mod.build(list(dates[-5:]), names, meta, shares, only_map)
+        if lists is not None:
+            _json(DOCS / "data" / "all_stocks.json", {"asof": asof, "source": "exchange files", **lists})
+        else:                                          # an exchange file unreachable: the stocks we hold prices for
+            _json(DOCS / "data" / "all_stocks.json",
+                  {**_all_stocks(p, set(eq["symbol"].astype(str)), bse_only_syms, bse_val, names, meta, shares, asof),
+                   "source": "site prices"})
+    except Exception as exc:
+        log.warning("all-stocks list skipped: %s", exc)
     log.info("panels: %d stocks x %d sessions (to %s) in %.0fs", len(p.symbols), len(dates), asof, time.time() - t)
 
     # ------------------------------------------------------------------ backtest due?

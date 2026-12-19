@@ -639,3 +639,7 @@ table.t tbody tr:hover td { background: var(--hover); }
 .st-lab { font-weight: 500; }
 .st-when { font-size: 13px; }
 .nav .pill:empty { display: none; }
+.tab-sep { display: inline-block; width: 1px; height: 22px; background: var(--line); margin: 0 4px; vertical-align: middle; }
+.tab.tab-list { border-style: dashed; }
+.tab.tab-list.on { border-style: solid; }
+.al-all td .al-name { white-space: normal; display: inline-block; min-width: 180px; }

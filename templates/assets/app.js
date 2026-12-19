@@ -619,7 +619,7 @@
 
     const tabs = Object.entries(all).map(([k, v]) =>
       `<a class="tab ${k === name ? "on" : ""}" href="#/s/${v.slug}">${esc(k)}${v.preset ? "" : " ✎"}</a>`).join("") +
-      `<a class="tab" href="#/s/${sc.slug}?edit=new" title="Build your own screen">+ New screen</a>`;
+      `<a class="tab" href="#/s/${sc.slug}?edit=new" title="Build your own screen">+ New screen</a>` + LIST_TABS();
     const rule = playedRule();
     const ruleText = [rule.below_pivot_pct ? `${rule.below_pivot_pct}% under pivot` : null, rule.below_ma ? `under ${rule.below_ma}-day` : null,
       rule.gain_pct ? `+${rule.gain_pct}% target` : null, rule.atr_trail_mult ? `${rule.atr_trail_mult}× ATR trail` : null].filter(Boolean).join(" or ") || "never";
@@ -776,6 +776,69 @@
         ${rows.length ? "" : `<p class="muted" style="padding:12px">Nothing to show.</p>`}</div>`;
       $$("th", el).forEach((th) => (th.onclick = () => { const k = th.dataset.k; sd = sk === k ? -sd : -1; sk = k; draw(); }));
     };
+    draw();
+  }
+
+  // ------------------------------------------------------------------ NSE / BSE: every listed stock in one list
+  const LIST_TABS = (on) => `<span class="tab-sep"></span>` + [["nse", "NSE · all stocks"], ["bse", "BSE · all stocks"]]
+    .map(([k, t]) => `<a class="tab tab-list ${on === k ? "on" : ""}" href="#/s/all-${k}" title="Every stock trading on ${k.toUpperCase()}">${t}</a>`).join("");
+  async function allStocksPage(kind, q, myRoute) {
+    const all = allScreens();
+    const tabs = Object.entries(all).map(([k, v]) => `<a class="tab" href="#/s/${v.slug}">${esc(k)}${v.preset ? "" : " ✎"}</a>`).join("") + LIST_TABS(kind);
+    const X = kind === "nse" ? 1 : 2, EX = kind.toUpperCase();
+    app().innerHTML = `<div class="tabs">${tabs}</div><div class="loading">Loading every ${EX} stock…</div>`;
+    if (!S.allStocks) { try { S.allStocks = await getJSON("data/all_stocks.json"); } catch (e) { S.allStocks = null; } }
+    if (myRoute !== undefined && myRoute !== routeSeq) return;              // moved on while it loaded
+    if (!S.allStocks || !S.allStocks.rows) {
+      app().innerHTML = `<div class="tabs">${tabs}</div><h1>${EX} · all stocks</h1><p class="muted">The full list appears after the next daily update.</p>`;
+      return;
+    }
+    const F_ = ["s", "n", "x", "c", "chg", "t", "mcap", "sec", "d", "code"];
+    const base = S.allStocks.rows.map((a) => { const o = {}; F_.forEach((k, i) => (o[k] = a[i])); const r = S.bySym[o.s]; o.rs = r ? r.SM.rs : null; o.site = !!r; return o; }).filter((o) => o.x & X);
+    const st = store.get("list_" + kind, { q: "", sec: "", sort: "mcap", dir: -1, only: false });
+    const secs = Array.from(new Set(base.map((o) => o.sec).filter(Boolean))).sort();
+    const both = base.filter((o) => o.x === 3).length;
+    app().innerHTML = `<div class="tabs">${tabs}</div>
+      <div class="screen-head"><div><h1>${EX} · all stocks</h1>
+        <p class="blurb">Every company share that traded on ${EX} in the last ${S.allStocks.counts ? S.allStocks.counts.days.length + " sessions" : "two weeks"}: <b>${base.length.toLocaleString("en-IN")}</b> stocks${kind === "bse" ? `, ${both.toLocaleString("en-IN")} of them also on NSE` : `, ${both.toLocaleString("en-IN")} of them also on BSE`}. Prices as of the ${esc(S.allStocks.asof)} close. Stocks with a chart on this site link to it; the rest open on TradingView.</p>
+        <p class="muted tiny">${kind === "nse" ? "NSE's own “stocks traded” figure counts every security: ETFs, government bonds, gold bonds, REITs and InvITs as well. This list is company shares only (ISIN starting INE, series EQ, BE, BZ, SM or ST)." : "BSE's “listed companies” figure (about 5,900) includes companies that are suspended or didn't trade. This list is company shares that actually traded (ISIN starting INE), without bonds, ETFs and funds."}${S.allStocks.source === "site prices" ? " Today the exchange files couldn't be read, so this shows the stocks the site holds prices for." : ""}</p></div></div>
+      <div class="toolbar">
+        <input id="al-q" type="search" placeholder="Search symbol or name…" value="${esc(st.q)}" style="width:240px" autocomplete="off" spellcheck="false">
+        <label>Sector <select id="al-sec"><option value="">All</option>${secs.map((x) => `<option ${x === st.sec ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+        <label><input type="checkbox" id="al-only" ${st.only ? "checked" : ""}> Only stocks with a chart here</label>
+        <span class="muted tiny" id="al-n"></span>
+      </div>
+      <div id="al-tbl"></div>`;
+    const COLS = [["s", "Stock"], ["n", "Name"], ["x", "Exchanges"], ["c", "Close"], ["chg", "1D"], ["t", "Turnover"], ["mcap", "Mcap"], ["rs", "RS"], ["sec", "Sector"]];
+    let shown = 300;
+    const draw = () => {
+      const qq = st.q.trim().toUpperCase();
+      let rows = base.filter((o) => (!qq || o.s.includes(qq) || String(o.n).toUpperCase().includes(qq)) && (!st.sec || o.sec === st.sec) && (!st.only || o.site));
+      const k = st.sort, d = st.dir;
+      rows.sort((a, b) => { const x = a[k], y = b[k]; if (typeof x === "number" || typeof y === "number") return ((x ?? -1e18) - (y ?? -1e18)) * d; return String(x ?? "").localeCompare(String(y ?? "")) * d; });
+      $("#al-n").textContent = `${rows.length.toLocaleString("en-IN")} shown`;
+      const cell = (c, o) => {
+        if (c === "s") return o.site ? `${star(o.s)} <a href="#/stock/${encodeURIComponent(o.s)}"><b>${esc(o.s)}</b></a>` : `<a href="https://www.tradingview.com/chart/?symbol=${o.x & 1 ? "NSE:" + encodeURIComponent(o.s) : "BSE:" + encodeURIComponent(o.code || o.s)}" target="_blank" rel="noopener"><b>${esc(o.s)}</b> ↗</a>`;
+        if (c === "n") return `<span class="al-name">${esc(o.n)}</span>`;
+        if (c === "x") return `${o.x & 1 ? '<span class="pill">NSE</span> ' : ""}${o.x & 2 ? '<span class="pill">BSE</span>' : ""}`;
+        if (c === "c") return o.c == null ? "—" : n2(o.c) + (o.d !== S.allStocks.asof ? ` <span class="muted tiny" title="last traded">${esc(o.d.slice(5).split("-").reverse().join("/"))}</span>` : "");
+        if (c === "chg") return `<span class="${cls(o.chg)}">${o.chg == null ? "—" : pct(o.chg, 2)}</span>`;
+        if (c === "t") return o.t == null ? "—" : "₹" + n2(o.t, o.t < 10 ? 2 : 0) + " cr";
+        if (c === "mcap") return o.mcap == null ? "—" : crore(o.mcap);
+        if (c === "rs") return o.rs ?? "—";
+        return esc(o[c] || "—");
+      };
+      $("#al-tbl").innerHTML = `<div class="card" style="overflow:auto"><table class="t al-all"><thead><tr>${COLS.map(([c, t]) => `<th data-k="${c}" class="${["c", "chg", "t", "mcap", "rs"].includes(c) ? "num" : ""}">${esc(t)}${st.sort === c ? (st.dir < 0 ? " ↓" : " ↑") : ""}</th>`).join("")}</tr></thead>
+        <tbody>${rows.slice(0, shown).map((o) => `<tr>${COLS.map(([c]) => `<td class="${["c", "chg", "t", "mcap", "rs"].includes(c) ? "num" : ""}">${cell(c, o)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+        ${rows.length ? "" : '<p class="muted" style="padding:12px">No stock matches.</p>'}</div>
+        ${rows.length > shown ? `<p style="text-align:center"><button class="btn" id="al-more">Show ${Math.min(500, rows.length - shown)} more (${(rows.length - shown).toLocaleString("en-IN")} left)</button></p>` : ""}`;
+      $$("#al-tbl th").forEach((th) => (th.onclick = () => { const c = th.dataset.k; st.dir = st.sort === c ? -st.dir : (["s", "n", "sec"].includes(c) ? 1 : -1); st.sort = c; store.set("list_" + kind, st); draw(); }));
+      const m = $("#al-more"); if (m) m.onclick = () => { shown += 500; draw(); };
+    };
+    let tq = null;
+    $("#al-q").oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { st.q = e.target.value; shown = 300; store.set("list_" + kind, st); draw(); }, 150); };
+    $("#al-sec").onchange = (e) => { st.sec = e.target.value; shown = 300; store.set("list_" + kind, st); draw(); };
+    $("#al-only").onchange = (e) => { st.only = e.target.checked; shown = 300; store.set("list_" + kind, st); draw(); };
     draw();
   }
 
@@ -2408,6 +2471,7 @@
     window.scrollTo({ top: section === "s" ? window.scrollY : 0 });
     try {
       if (section === "home") await homePage(q);
+      else if (section === "s" && /^all-(nse|bse)$/.test(parts[1] || "")) await allStocksPage(parts[1].slice(4), q, myRoute);
       else if (section === "s") screensPage(parts[1] || Object.values(S.R.screens)[0].slug, q);
       else if (section === "stock") await stockPage(decodeURIComponent(parts[1] || ""));
       else if (section === "market") await marketPage(parts[1], q);
