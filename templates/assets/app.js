@@ -838,6 +838,11 @@
   }
 
   // ------------------------------------------------------------------ STOCK PAGE
+  // moving-average buttons on the stock chart
+  const BIG_MAS = [
+    "ema9", "ema20", "ema21",
+    // "sma10", "sma20", "sma50", "sma150", "sma200",   // simple MAs: taken off the stock chart on request (uncomment to bring back)
+  ];
   async function stockPage(sym) {
     const r = S.bySym[sym];
     if (!r) {
@@ -883,7 +888,7 @@
         <button class="btn small" id="fs" title="Full screen">⤢</button>
       </div>
       <div class="row sp-ctl">
-        <div class="seg" id="mas">${["sma10", "sma20", "ema21", "sma50", "sma150", "sma200"].map((m) => `<button data-m="${m}">${m.replace("sma", "MA ").replace("ema", "EMA ")}</button>`).join("")}</div>
+        <div class="seg" id="mas">${BIG_MAS.map((m) => `<button data-m="${m}">${m.replace("sma", "MA ").replace("ema", "EMA ")}</button>`).join("")}</div>
         <label class="tiny"><input type="checkbox" id="rsl"> RS line</label>
         <label class="tiny"><input type="checkbox" id="anns"> Announcements</label>
         <label class="tiny"><input type="checkbox" id="bss" checked> Bases</label><label class="tiny"><input type="checkbox" id="cons" checked> Contractions</label><label class="tiny"><input type="checkbox" id="logs"> Log</label>
@@ -918,7 +923,7 @@
     // chart
     const D = await chartOf(sym);
     const cvRef = { cv: $("#big") };
-    const opts = { bars: 252, lines: store.get("biglines", ["sma50", "sma200"]), showCons: true, showBases: true };
+    const opts = { bars: 252, lines: ((l) => (l.length ? l : ["ema9", "ema20"]))(store.get("biglines", ["ema9", "ema20"]).filter((m) => BIG_MAS.includes(m))), showCons: true, showBases: true };
     const pivotNow = r.f.length ? r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot : null;
     let tfm = store.get("bigtf", "D"), d = D;
     const agg = (mode) => {
