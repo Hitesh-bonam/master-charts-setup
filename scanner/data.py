@@ -798,6 +798,15 @@ def panels(df: pd.DataFrame, symbols: list[str] | None = None) -> dict[str, pd.D
     """Long frame -> {field: wide DataFrame (dates x symbols)} on the trading calendar."""
     if symbols is not None:
         df = df[df["symbol"].isin(symbols)]
+    # every date a real date: a source that hands back numbers (seen on a Yahoo fallback day) would
+    # otherwise mix numbers into the trading calendar and break every date comparison downstream
+    if not pd.api.types.is_datetime64_any_dtype(df["date"]):
+        d = pd.to_datetime(df["date"], errors="coerce")
+        bad = d.isna() | (d < pd.Timestamp("1990-01-01"))
+        if bad.any():
+            log.warning("panels: dropped %d rows with unreadable dates (symbols: %s)", int(bad.sum()),
+                        ", ".join(sorted(set(df.loc[bad, "symbol"].astype(str)))[:10]))
+        df = df.assign(date=d)[~bad]
     out = {}
     for f in FIELDS:
         w = df.pivot(index="date", columns="symbol", values=f).sort_index()
