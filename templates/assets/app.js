@@ -2201,11 +2201,20 @@
   // Kept per user in this browser. Each alert is checked against every daily bar from the day it was set,
   // then against the delayed live prices during the day. Once it fires it stays fired until re-armed.
   const PA_COND = {
+    touch: ["Candle touches the level", "the level is inside the day's range (low to high): crosses, closes beyond, or touches and turns back", (b, L) => b.l <= L && L <= b.h, (b) => b.c],
     touch_up: ["Touches or crosses above", "the day's high reaches the level", (b, L) => b.h >= L, (b) => b.h],
     close_up: ["Closes above", "a daily close at or above the level", (b, L) => b.c >= L, (b) => b.c],
     touch_down: ["Touches or falls below", "the day's low reaches the level", (b, L) => b.l <= L, (b) => b.l],
     close_down: ["Closes below", "a daily close at or below the level", (b, L) => b.c <= L, (b) => b.c],
   };
+  // what the candle did at the level, in words (for the "touches" alert; also shown for the others)
+  function paWhat(b, L, live) {
+    if (live) return b.h >= L && b.l <= L ? "traded through it today" : b.c >= L ? "is above it today" : "is below it today";
+    if (b.o < L && b.c >= L) return "crossed above it and closed above";
+    if (b.o > L && b.c <= L) return "crossed below it and closed below";
+    if (b.c >= L) return b.l <= L ? "dipped to it and closed back above" : "closed above it";
+    return b.h >= L ? "touched it and closed back below" : "closed below it";
+  }
   const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const paList = () => store.get("palerts", []);
   const paSave = (l) => { store.set("palerts", l); updatePaCount(); };
@@ -2225,27 +2234,27 @@
         if (S.R.asof >= from && S.R.asof > thru) {
           let bars = [];
           const firstNew = S.R.cal.find((d) => d >= from && d > thru);
-          if (firstNew === S.R.asof) bars = [{ d: r.d || S.R.asof, h: r.h, l: r.l, c: r.c }];
+          if (firstNew === S.R.asof) bars = [{ d: r.d || S.R.asof, o: r.o, h: r.h, l: r.l, c: r.c }];
           else {
-            try { const D = await chartOf(a.s); D.dates.forEach((d, i) => { if (d && d >= from && d > thru && d <= S.R.asof) bars.push({ d, h: D.h[i], l: D.l[i], c: D.c[i] }); }); }
-            catch (e) { bars = [{ d: S.R.asof, h: r.h, l: r.l, c: r.c }]; }
+            try { const D = await chartOf(a.s); D.dates.forEach((d, i) => { if (d && d >= from && d > thru && d <= S.R.asof) bars.push({ d, o: D.o[i], h: D.h[i], l: D.l[i], c: D.c[i] }); }); }
+            catch (e) { bars = [{ d: S.R.asof, o: r.o, h: r.h, l: r.l, c: r.c }]; }
           }
           const b = bars.find((x) => C[2](x, a.lvl));
-          if (b) { a.hit = { d: b.d, px: C[3](b) }; a.seen = false; fired.push(a); }
+          if (b) { a.hit = { d: b.d, px: C[3](b), what: paWhat(b, a.lvl), lo: b.l, hi: b.h }; a.seen = false; fired.push(a); }
           a.thru = S.R.asof; changed = true;
           if (a.hit) continue;
         }
         // today's delayed live prices (a close condition waits for the close)
         const lq = liveQ(a.s);
         if (lq && S.live.day >= from) {
-          const b = { d: S.live.day, h: lq[1], l: lq[2], c: lq[3] };
+          const b = { d: S.live.day, o: lq[0], h: lq[1], l: lq[2], c: lq[3] };
           const isClose = a.cond.startsWith("close");
-          if ((!isClose || !marketIsOpen()) && C[2](b, a.lvl)) { a.hit = { d: b.d, px: C[3](b), live: S.live.t.slice(11) }; a.seen = false; fired.push(a); changed = true; }
+          if ((!isClose || !marketIsOpen()) && C[2](b, a.lvl)) { a.hit = { d: b.d, px: C[3](b), live: S.live.t.slice(11), what: paWhat(b, a.lvl, marketIsOpen()), lo: b.l, hi: b.h }; a.seen = false; fired.push(a); changed = true; }
         }
       }
       if (changed) paSave(l);
       if (fired.length && "Notification" in window && Notification.permission === "granted") {
-        for (const a of fired.slice(0, 5)) { try { new Notification(`${a.s}: ${PA_COND[a.cond][0].toLowerCase()} ₹${a.lvl}`, { body: `${a.msg ? a.msg + " — " : ""}${a.hit.live ? "at " + a.hit.live + " IST" : "on " + a.hit.d}, price ₹${a.hit.px}` }); } catch (e) { /* */ } }
+        for (const a of fired.slice(0, 5)) { try { new Notification(`${a.s}: ${PA_COND[a.cond][0].toLowerCase()} ₹${a.lvl}`, { body: `${a.msg ? a.msg + " — " : ""}${a.hit.what ? a.hit.what + ", " : ""}${a.hit.live ? "at " + a.hit.live + " IST" : "on " + a.hit.d}, price ₹${a.hit.px}` }); } catch (e) { /* */ } }
       }
       updatePaCount();
       if (location.hash.startsWith("#/price-alerts") && fired.length) priceAlertsPage(new URLSearchParams(location.hash.split("?")[1] || ""));
@@ -2262,7 +2271,7 @@
     const condSel = (v, id) => `<select ${id ? `id="${id}"` : "class=\"pa-e-cond\""}>${Object.entries(PA_COND).map(([k, c]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select>`;
     const row = (a) => {
       const px = nowPx(a.s), dist = px && a.lvl ? (a.lvl / px - 1) * 100 : null;
-      const st = a.hit ? `<span class="pill green">Triggered</span> ${esc(dShort(a.hit.d))}${a.hit.live ? ` ${esc(a.hit.live)} IST` : ""} at ${inr(a.hit.px)}${a.seen ? "" : ' <span class="al-new">NEW</span>'}`
+      const st = a.hit ? `<span class="pill green">Triggered</span> ${esc(dShort(a.hit.d))}${a.hit.live ? ` ${esc(a.hit.live)} IST` : ""}${a.hit.what ? ` — ${esc(a.hit.what)}` : ""}<div class="muted tiny">${a.hit.lo != null ? `day's range ${inr(a.hit.lo)}–${inr(a.hit.hi)} · ` : ""}${a.cond === "touch" ? "close" : "at"} ${inr(a.hit.px)}</div>${a.seen ? "" : ' <span class="al-new">NEW</span>'}`
         : a.note ? `<span class="pill">Not tracked</span> <span class="muted tiny">not in today's stock list</span>` : `<span class="pill">Waiting</span>`;
       return `<tr data-id="${esc(a.id)}"><td>${star(a.s)} <a href="#/stock/${encodeURIComponent(a.s)}"><b>${esc(a.s)}</b></a><div class="muted tiny">${esc((S.bySym[a.s] || {}).n || "")}</div></td>
         <td class="pa-v-cond">${esc(PA_COND[a.cond] ? PA_COND[a.cond][0] : a.cond)}</td><td class="num pa-v-lvl"><b>${inr(a.lvl)}</b></td>
@@ -2278,7 +2287,7 @@
       <div class="card pa-form">
         <label>Stock <input id="pa-s" list="pa-syms" value="${esc(pre)}" placeholder="e.g. ARMEE" autocomplete="off" spellcheck="false"></label>
         <datalist id="pa-syms">${S.rows.map((r) => `<option value="${esc(r.s)}">${esc(r.n)}</option>`).join("")}</datalist>
-        <label>When the price ${condSel("close_up", "pa-c")}</label>
+        <label>When the price ${condSel("touch", "pa-c")}</label>
         <label>Level ₹ <input id="pa-l" type="number" step="0.05" min="0" style="width:110px"></label>
         <label style="flex:1 1 220px">Message <input id="pa-m" maxlength="200" placeholder="optional, e.g. pivot of the 6-week base" style="width:100%"></label>
         <button class="btn primary" id="pa-add">Add alert</button>
