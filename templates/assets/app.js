@@ -2408,7 +2408,8 @@
   });
 
   async function start() {
-    await sync.pull();                       // this user's saved data from GitHub (or this browser's newer copy up to GitHub)
+    // this user's saved data from GitHub runs alongside the data download; the page shows as soon as the data is in
+    const pulled = sync.pull();
     setupTips(); setupTheme(); setupSearch(); updateWlCount(); setupWhatsNew(); setupProfiles();
     // another device may have changed this user: check again whenever the tab comes back; save before it goes away
     document.addEventListener("visibilitychange", async () => {
@@ -2422,11 +2423,12 @@
       return;
     }
     updateAlertCount(); updatePaCount();
-    await loadLive();
-    checkPriceAlerts();
-    setInterval(async () => { const before = S.live && S.live.t; await loadLive(); if (S.live && S.live.t !== before) { S.charts = {}; checkPriceAlerts(); } }, 10 * 60 * 1000);
     window.addEventListener("hashchange", route);
     route();
+    // then, without holding the page up: the profile from GitHub, and today's delayed prices
+    pulled.then((changed) => { if (changed) { updateWlCount(); updateAlertCount(); updatePaCount(); setupProfiles(); rerender(); } checkPriceAlerts(); });
+    loadLive().then(() => { if (liveOn()) { S.charts = {}; rerender(); } checkPriceAlerts(); });
+    setInterval(async () => { const before = S.live && S.live.t; await loadLive(); if (S.live && S.live.t !== before) { S.charts = {}; checkPriceAlerts(); } }, 10 * 60 * 1000);
   }
   start();
 })();
