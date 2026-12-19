@@ -21,6 +21,8 @@ from .config import ATH_FILE, PRICES_FILE, ROOT, load_config
 
 SETS = {"tuning": "tests/bp_reference_tables.json", "hold-out": "tests/bp_holdout_tables.json",
         "fresh": "tests/bp_extra_tables.json", "set4": "tests/bp_set4_tables.json"}
+# the last close each reference set was copied after: later prices would reshape bases that were still open then
+ASOF = {"tuning": "2026-12-11", "hold-out": "2026-12-11", "fresh": "2026-12-11", "set4": "2026-12-11"}
 
 
 def run(overrides: dict | None = None, verbose: bool = False) -> dict:
@@ -32,11 +34,13 @@ def run(overrides: dict | None = None, verbose: bool = False) -> dict:
     cfg = copy.deepcopy(load_config())
     cfg["bases"].update(overrides or {})
     out = {}
+    asof = {**ASOF, **json.loads(__import__("os").environ.get("CS_ASOF", "{}"))}
     for name, tabs in sets.items():
+        px = prices[prices["date"] <= pd.Timestamp(asof[name])] if asof.get(name) else prices
         tot = found = extra = same = 0
         gaps, bad = Counter(), []
         for sym, text in tabs.items():
-            pairs, ex = match(parse_table(text), ours_fast(sym, prices, cfg, ath))
+            pairs, ex = match(parse_table(text), ours_fast(sym, px, cfg, ath))
             tot += len(pairs)
             extra += len(ex)
             for t, o in pairs:

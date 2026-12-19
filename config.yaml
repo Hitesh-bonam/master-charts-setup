@@ -72,7 +72,7 @@ bases:
   inner_needs_higher_low: true  # an inner base's lows must stay above the low its outer base made before it
   higher_low_tolerance_pct: 5  # (flat allowance; used only when higher_low_atr_mult is 0)
   higher_low_atr_mult: 0.9     # ...the shakeout allowance is 0.9 x the stock's 14-day average daily range %...
-  higher_low_atr_max_pct: 6    # ...but never more than 6%
+  higher_low_atr_max_pct: 4    # ...but never more than 4% (6 -> 4: one more same-day start, 8 fewer bases only we list)
   higher_low_basis: close      # the inner base's low is its lowest close...
   higher_low_parent_basis: low # ...held to the outer base's lowest intraday low before it (best on all four reference sets)
   peak_lookback: 2             # a pivot close must top the close before it
@@ -93,6 +93,8 @@ bases:
   tie_is_poke: true            # ...and, like a poke, its high does not count in a young base's line
   followthrough_sessions: 5    # an old base's breakout that holds must also close higher within 5 sessions...
   followthrough_pct: 1.0       # ...by this %, else it only raises the lid (0.75–1% best on all four reference sets)
+  confirm_next_higher: true    # ...unless the next close is higher still and above the base's highest intraday high: then it is confirmed at once
+  confirm_next_higher_mode: line   # (all = any higher next close; inner = innermost base only) — line: 610 -> 625 same-day starts
   zigzag_pct: 4
   zigzag_atr_mult: 2.0                # swing size used to count contractions inside a base
   count_reset: sma200          # closes under the 200-day SMA reset the base count to B1...

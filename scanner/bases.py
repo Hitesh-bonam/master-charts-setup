@@ -178,7 +178,10 @@ class Engine:
         self.tie_max = int(bcfg.get("tie_max_sessions", 10 ** 6))
         self.spawn = str(bcfg.get("poke_spawns_base", "none"))   # none | pokes | old | all
         self.same_keep = str(bcfg.get("same_pivot_keeps", "older"))   # older | younger
-        self.line_all = bool(bcfg.get("line_rule_all_bases", False))   # old bases too: lid rises under the line
+        self.line_all = bool(bcfg.get("line_rule_all_bases", False))
+        # a breakout whose next close is higher still is confirmed at once (no hold / follow-through checks)
+        self.next_higher = bool(bcfg.get("confirm_next_higher", False))
+        self.nh_mode = str(bcfg.get("confirm_next_higher_mode", "all"))   # all | inner (innermost base only) | line   # old bases too: lid rises under the line
         self.skip_mode = str(bcfg.get("confirm_skip_mode", "pct"))   # pct | line | either | both
         self.first_n = int(bcfg.get("young_high_first_days", 2))
         self.skip_line = str(bcfg.get("confirm_skip_line", self.yh_mode))   # which line (see young_high_line)
@@ -380,7 +383,11 @@ class Engine:
                 no_ft = False
                 if self.ft_n and t + 1 < self.n:
                     no_ft = max(c[t + 1:t + 1 + self.ft_n]) < ct * self.ft_up and t + self.ft_n < self.n
-                failed = [k for k in crossed if nx is not None and (nxk(k) < st_p[k] * self.conf_tol or (no_ft and t - st_s[k] >= ms))
+                nh_ok = self.next_higher and t + 1 < self.n and c[t + 1] > ct
+                nh_mode = self.nh_mode
+                nh = lambda k: nh_ok and t - st_s[k] >= ms and (nh_mode == "all" or (nh_mode == "inner" and k == seg[0]) or (nh_mode == "line" and c[t + 1] > sline(k)))
+                failed = [k for k in crossed if nx is not None and not nh(k)
+                          and (nxk(k) < st_p[k] * self.conf_tol or (no_ft and t - st_s[k] >= ms))
                           and t - st_s[k] >= self.poke_age
                           and not (yend and t - st_s[k] < ms)
                           and (not strong(k) or (self.skip_old_only and t - st_s[k] < ms))]
