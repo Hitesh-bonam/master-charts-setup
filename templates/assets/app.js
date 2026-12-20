@@ -582,11 +582,20 @@
         const cv = en.target;
         io.unobserve(cv);
         const sym = cv.dataset.chart;
-        chartOf(sym).then((d) => {
+        // a chart file can fail to load for a moment (slow network, site mid-update): retry once, then offer a retry link
+        const load = (tries) => chartOf(sym).then((d) => {
           const opts = { bars: S.chartBars || 190, compact: true, pivot: pivotOf(sym), lines: store.get("lines", ["sma50", "sma200"]), showCons: false };
           BChart.draw(cv, d, opts);
           cv._d = d; cv._o = opts;
-        }).catch(() => { cv.replaceWith(Object.assign(document.createElement("div"), { className: "muted tiny", textContent: "chart unavailable" })); });
+        }).catch((e) => {
+          if (tries > 0) { setTimeout(() => load(tries - 1), 1500); return; }
+          console.warn("chart", sym, e);
+          if (!cv.isConnected) return;
+          const msg = Object.assign(document.createElement("a"), { href: "javascript:void 0", className: "muted tiny chart-retry", textContent: "Chart didn't load — tap to retry" });
+          msg.onclick = () => { msg.replaceWith(cv); load(1); };
+          cv.replaceWith(msg);
+        });
+        load(1);
       }
     }, { rootMargin: "300px" });
     $$("canvas[data-chart]", root).forEach((c) => io.observe(c));
