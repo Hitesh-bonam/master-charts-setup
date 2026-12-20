@@ -2357,13 +2357,19 @@
     const flt = store.get("pa_filter", "all");
     const l = paList();
     const nowPx = (s) => { const lq = liveQ(s); return lq ? lq[3] : S.bySym[s] ? S.bySym[s].c : null; };
+    // which alerts the Telegram job (scanner/notify_alerts.py) has already messaged you about
+    if (sync.on && S.tgSent === undefined) {
+      S.tgSent = null;
+      sync.getFile("profiles/_notified.json").then((j) => { S.tgSent = (j && j.sent) || {}; if (location.hash.startsWith("#/price-alerts")) priceAlertsPage(q); }).catch(() => { S.tgSent = {}; });
+    }
+    const tgAt = (a) => (S.tgSent || {})[`${a.id}|${a.from}|${a.lvl}|${a.cond}`];
     const shown = l.filter((a) => flt === "all" || (flt === "hit" ? a.hit : !a.hit));
     shown.sort((x, y) => (!!y.hit - !!x.hit) || ((y.hit && !y.seen) - (x.hit && !x.seen)) || (y.created || "").localeCompare(x.created || ""));
     const dShort = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—");
     const condSel = (v, id) => `<select ${id ? `id="${id}"` : "class=\"pa-e-cond\""}>${Object.entries(PA_COND).map(([k, c]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(c[0])}</option>`).join("")}</select>`;
     const row = (a) => {
       const px = nowPx(a.s), dist = px && a.lvl ? (a.lvl / px - 1) * 100 : null;
-      const st = a.hit ? `<span class="pill green">Triggered</span> ${esc(dShort(a.hit.d))}${a.hit.live ? ` ${esc(a.hit.live)} IST` : ""}${a.hit.what ? ` — ${esc(a.hit.what)}` : ""}<div class="muted tiny">${a.hit.lo != null ? `day's range ${inr(a.hit.lo)}–${inr(a.hit.hi)} · ` : ""}${a.cond === "touch" ? "close" : "at"} ${inr(a.hit.px)}</div>${a.seen ? "" : ' <span class="al-new">NEW</span>'}`
+      const st = a.hit ? `<span class="pill green">Triggered</span> ${esc(dShort(a.hit.d))}${a.hit.live ? ` ${esc(a.hit.live)} IST` : ""}${a.hit.what ? ` — ${esc(a.hit.what)}` : ""}<div class="muted tiny">${a.hit.lo != null ? `day's range ${inr(a.hit.lo)}–${inr(a.hit.hi)} · ` : ""}${a.cond === "touch" ? "close" : "at"} ${inr(a.hit.px)}</div>${tgAt(a) ? `<div class="tiny pa-tg">📨 Sent to Telegram · ${esc(tgAt(a))}</div>` : ""}${a.seen ? "" : ' <span class="al-new">NEW</span>'}`
         : a.note ? `<span class="pill">Not tracked</span> <span class="muted tiny">not in today's stock list</span>` : `<span class="pill">Waiting</span>`;
       return `<tr data-id="${esc(a.id)}"><td>${star(a.s)} <a href="#/stock/${encodeURIComponent(a.s)}"><b>${esc(a.s)}</b></a><div class="muted tiny">${esc((S.bySym[a.s] || {}).n || "")}</div></td>
         <td class="pa-v-cond">${esc(PA_COND[a.cond] ? PA_COND[a.cond][0] : a.cond)}</td><td class="num pa-v-lvl"><b>${inr(a.lvl)}</b></td>

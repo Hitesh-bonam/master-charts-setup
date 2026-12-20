@@ -188,7 +188,7 @@ def main():
             continue
         try:
             telegram(tg_token, tg_chat, text)
-            sent[key] = time.strftime("%Y-%m-%d %H:%M")
+            sent[key] = time.strftime("%d %b %Y %H:%M", time.gmtime(time.time() + 19800)) + " IST"
         except Exception as e:
             print("Telegram send failed:", e)
     if out and not dry:
