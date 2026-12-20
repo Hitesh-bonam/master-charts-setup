@@ -823,8 +823,10 @@
       <div id="al-tbl"></div>`;
     const COLS = [["s", "Stock"], ["n", "Name"], ["x", "Exchanges"], ["c", "Close"], ["chg", "1D"], ["t", "Turnover"], ["mcap", "Mcap"], ["rs", "RS"], ["sec", "Sector"]];
     const CPAGE = 24, start = () => (st.view !== "list" ? CPAGE : 300);
-    let shown = start();
+    S.alShown = S.alShown || {};
+    let shown = S.alShown[kind + st.view] || start();          // Back keeps the cards you had loaded
     const draw = () => {
+      S.alShown[kind + st.view] = shown;
       const qq = st.q.trim().toUpperCase();
       let rows = base.filter((o) => (!qq || o.s.includes(qq) || String(o.n).toUpperCase().includes(qq)) && (!st.sec || o.sec === st.sec) && (!st.only || o.site));
       const k = st.sort, d = st.dir;
@@ -2483,7 +2485,7 @@
     btn.onclick = () => { if (box.style.display === "block") { box.style.display = "none"; return; } draw(); box.style.display = "block"; };
   }
 
-  function go(hash) { if (location.hash === hash) rerender(); else location.hash = hash; }
+  function go(hash) { if (location.hash === hash) rerender(); else { scrollMem[location.hash.slice(1) || "/"] = window.scrollY; navByClick = true; location.hash = hash; } }
   function rerender() { route(); }
 
   let routeSeq = 0;
@@ -2495,7 +2497,9 @@
     const parts = path.split("/").filter(Boolean);
     const section = parts[0] || "home";
     $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === ({ home: "home", s: "screens", stock: "screens", market: "market", alerts: "alerts", "price-alerts": "palerts", backtest: "backtest", watchlist: "watchlist", learn: "learn" }[section] || "")));
-    window.scrollTo({ top: section === "s" ? window.scrollY : 0 });
+    const back = !navByClick && scrollMem[h] != null;     // Back / Forward: return to where you were on that page
+    navByClick = false;
+    if (!back) window.scrollTo({ top: section === "s" ? window.scrollY : 0 });
     try {
       if (section === "home") await homePage(q);
       else if (section === "s" && /^all-(nse|bse)$/.test(parts[1] || "")) await allStocksPage(parts[1].slice(4), q, myRoute);
@@ -2513,7 +2517,18 @@
       console.error(e);
       app().innerHTML = `<p class="neg">Something went wrong: ${esc(e.message)}</p>`;
     }
+    if (back && myRoute === routeSeq) {
+      const y = scrollMem[h];
+      const go2 = () => { if (myRoute === routeSeq) window.scrollTo({ top: y }); };
+      go2(); requestAnimationFrame(go2); setTimeout(go2, 150);   // again once late images/charts have sized the page
+    }
   }
+  // remember each page's scroll position, so Back returns to the same card
+  const scrollMem = {};
+  let navByClick = false, scrollT = null;
+  history.scrollRestoration = "manual";
+  window.addEventListener("scroll", () => { clearTimeout(scrollT); const h = location.hash.slice(1) || "/"; scrollT = setTimeout(() => { if ((location.hash.slice(1) || "/") === h) scrollMem[h] = window.scrollY; }, 80); }, { passive: true });
+  document.addEventListener("click", (e) => { const a = e.target.closest && e.target.closest('a[href^="#"]'); if (a) { scrollMem[location.hash.slice(1) || "/"] = window.scrollY; navByClick = true; } }, true);
 
   let resizeT = null;
   window.addEventListener("resize", () => {
