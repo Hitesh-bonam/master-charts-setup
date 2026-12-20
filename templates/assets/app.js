@@ -807,6 +807,7 @@
         <label>Sector <select id="al-sec"><option value="">All</option>${secs.map((x) => `<option ${x === st.sec ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
         <div class="seg" id="al-view"><button data-v="cards" class="${st.view !== "list" ? "on" : ""}">Charts</button><button data-v="list" class="${st.view === "list" ? "on" : ""}">List</button></div>
         <label>Sort <select id="al-sort">${[["mcap", "Market cap"], ["chg", "1-day change"], ["t", "Turnover"], ["rs", "RS"], ["s", "Symbol"]].map(([v, t]) => `<option value="${v}" ${st.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label id="al-bars-l" style="${st.view === "list" ? "display:none" : ""}">Chart <select id="al-bars">${[[63, "3M"], [126, "6M"], [190, "9M"], [252, "1Y"], [500, "2Y"]].map(([b, t]) => `<option value="${b}" ${b === (S.chartBars || 190) ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label id="al-only-l" style="${st.view !== "list" ? "display:none" : ""}"><input type="checkbox" id="al-only" ${st.only ? "checked" : ""}> Only stocks with a chart here</label>
         <span class="muted tiny" id="al-n"></span>
       </div>
@@ -851,7 +852,8 @@
       const m = $("#al-more"); if (m) m.onclick = () => { shown += 500; draw(); };
     };
     let tq = null;
-    $$("#al-view button").forEach((bt) => (bt.onclick = () => { st.view = bt.dataset.v; store.set("list_" + kind, st); $$("#al-view button").forEach((x) => x.classList.toggle("on", x === bt)); $("#al-only-l").style.display = st.view !== "list" ? "none" : ""; shown = start(); draw(); }));
+    $$("#al-view button").forEach((bt) => (bt.onclick = () => { st.view = bt.dataset.v; store.set("list_" + kind, st); $$("#al-view button").forEach((x) => x.classList.toggle("on", x === bt)); $("#al-only-l").style.display = st.view !== "list" ? "none" : ""; $("#al-bars-l").style.display = st.view === "list" ? "none" : ""; shown = start(); draw(); }));
+    $("#al-bars").onchange = (e) => { S.chartBars = +e.target.value; draw(); };
     $("#al-sort").onchange = (e) => { st.sort = e.target.value; st.dir = st.sort === "s" ? 1 : -1; shown = start(); store.set("list_" + kind, st); draw(); };
     $("#al-q").oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { st.q = e.target.value; shown = start(); store.set("list_" + kind, st); draw(); }, 150); };
     $("#al-sec").onchange = (e) => { st.sec = e.target.value; shown = start(); store.set("list_" + kind, st); draw(); };
