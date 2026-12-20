@@ -182,15 +182,18 @@ def main():
                 out.append((key, text))
 
     print(f"{len(out)} alert(s) triggered")
+    # the repository is public, so its Actions logs are too: never print your alerts there, only the count
+    in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
     for key, text in out:
         if dry:
-            print("---\n" + text)
+            if not in_ci:
+                print("---\n" + text)
             continue
         try:
             telegram(tg_token, tg_chat, text)
             sent[key] = time.strftime("%d %b %Y %H:%M", time.gmtime(time.time() + 19800)) + " IST"
         except Exception as e:
-            print("Telegram send failed:", e)
+            print("Telegram send failed:", type(e).__name__, getattr(e, "code", ""))   # no URL: it holds the bot token
     if out and not dry:
         notified["updated"] = int(time.time() * 1000)
         repo.put("profiles/_notified.json", notified, "price alerts: telegram sent")
