@@ -805,17 +805,32 @@
       <div class="toolbar">
         <input id="al-q" type="search" placeholder="Search symbol or name…" value="${esc(st.q)}" style="width:240px" autocomplete="off" spellcheck="false">
         <label>Sector <select id="al-sec"><option value="">All</option>${secs.map((x) => `<option ${x === st.sec ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
-        <label><input type="checkbox" id="al-only" ${st.only ? "checked" : ""}> Only stocks with a chart here</label>
+        <div class="seg" id="al-view"><button data-v="cards" class="${st.view !== "list" ? "on" : ""}">Charts</button><button data-v="list" class="${st.view === "list" ? "on" : ""}">List</button></div>
+        <label>Sort <select id="al-sort">${[["mcap", "Market cap"], ["chg", "1-day change"], ["t", "Turnover"], ["rs", "RS"], ["s", "Symbol"]].map(([v, t]) => `<option value="${v}" ${st.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label id="al-only-l" style="${st.view !== "list" ? "display:none" : ""}"><input type="checkbox" id="al-only" ${st.only ? "checked" : ""}> Only stocks with a chart here</label>
         <span class="muted tiny" id="al-n"></span>
       </div>
       <div id="al-tbl"></div>`;
     const COLS = [["s", "Stock"], ["n", "Name"], ["x", "Exchanges"], ["c", "Close"], ["chg", "1D"], ["t", "Turnover"], ["mcap", "Mcap"], ["rs", "RS"], ["sec", "Sector"]];
-    let shown = 300;
+    const CPAGE = 24, start = () => (st.view !== "list" ? CPAGE : 300);
+    let shown = start();
     const draw = () => {
       const qq = st.q.trim().toUpperCase();
       let rows = base.filter((o) => (!qq || o.s.includes(qq) || String(o.n).toUpperCase().includes(qq)) && (!st.sec || o.sec === st.sec) && (!st.only || o.site));
       const k = st.sort, d = st.dir;
       rows.sort((a, b) => { const x = a[k], y = b[k]; if (typeof x === "number" || typeof y === "number") return ((x ?? -1e18) - (y ?? -1e18)) * d; return String(x ?? "").localeCompare(String(y ?? "")) * d; });
+      if (st.view !== "list") {
+        const sites = rows.filter((o) => o.site);
+        const no = rows.length - sites.length;
+        $("#al-n").textContent = `${sites.length.toLocaleString("en-IN")} charts${no ? ` · ${no.toLocaleString("en-IN")} more without price history here (see List)` : ""}`;
+        const scr = allScreens(), rule = playedRule();
+        $("#al-tbl").innerHTML = `<div class="cards" id="cards">${sites.slice(0, shown).map((o) => stockCard(S.bySym[o.s], scr, rule)).join("")}</div>
+          ${sites.length ? "" : '<p class="muted">No stock matches.</p>'}
+          ${sites.length > shown ? `<p style="text-align:center"><button class="btn" id="al-more">Show ${Math.min(CPAGE, sites.length - shown)} more (${(sites.length - shown).toLocaleString("en-IN")} left)</button></p>` : ""}`;
+        observeCharts(app(), (sym) => { const r = S.bySym[sym]; return r && r.f[0] ? r.f[0].M.pivot : null; });
+        const m = $("#al-more"); if (m) m.onclick = () => { shown += CPAGE; draw(); };
+        return;
+      }
       $("#al-n").textContent = `${rows.length.toLocaleString("en-IN")} shown`;
       const cell = (c, o) => {
         if (c === "s") return o.site ? `${star(o.s)} <a href="#/stock/${encodeURIComponent(o.s)}"><b>${esc(o.s)}</b></a>` : `<a href="https://www.tradingview.com/chart/?symbol=${o.x & 1 ? "NSE:" + encodeURIComponent(o.s) : "BSE:" + encodeURIComponent(o.code || o.s)}" target="_blank" rel="noopener"><b>${esc(o.s)}</b> ↗</a>`;
@@ -832,13 +847,15 @@
         <tbody>${rows.slice(0, shown).map((o) => `<tr>${COLS.map(([c]) => `<td class="${["c", "chg", "t", "mcap", "rs"].includes(c) ? "num" : ""}">${cell(c, o)}</td>`).join("")}</tr>`).join("")}</tbody></table>
         ${rows.length ? "" : '<p class="muted" style="padding:12px">No stock matches.</p>'}</div>
         ${rows.length > shown ? `<p style="text-align:center"><button class="btn" id="al-more">Show ${Math.min(500, rows.length - shown)} more (${(rows.length - shown).toLocaleString("en-IN")} left)</button></p>` : ""}`;
-      $$("#al-tbl th").forEach((th) => (th.onclick = () => { const c = th.dataset.k; st.dir = st.sort === c ? -st.dir : (["s", "n", "sec"].includes(c) ? 1 : -1); st.sort = c; store.set("list_" + kind, st); draw(); }));
+      $$("#al-tbl th").forEach((th) => (th.onclick = () => { const c = th.dataset.k; st.dir = st.sort === c ? -st.dir : (["s", "n", "sec"].includes(c) ? 1 : -1); st.sort = c; store.set("list_" + kind, st); const so = $("#al-sort"); if ([...so.options].some((x) => x.value === c)) so.value = c; draw(); }));
       const m = $("#al-more"); if (m) m.onclick = () => { shown += 500; draw(); };
     };
     let tq = null;
-    $("#al-q").oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { st.q = e.target.value; shown = 300; store.set("list_" + kind, st); draw(); }, 150); };
-    $("#al-sec").onchange = (e) => { st.sec = e.target.value; shown = 300; store.set("list_" + kind, st); draw(); };
-    $("#al-only").onchange = (e) => { st.only = e.target.checked; shown = 300; store.set("list_" + kind, st); draw(); };
+    $$("#al-view button").forEach((bt) => (bt.onclick = () => { st.view = bt.dataset.v; store.set("list_" + kind, st); $$("#al-view button").forEach((x) => x.classList.toggle("on", x === bt)); $("#al-only-l").style.display = st.view !== "list" ? "none" : ""; shown = start(); draw(); }));
+    $("#al-sort").onchange = (e) => { st.sort = e.target.value; st.dir = st.sort === "s" ? 1 : -1; shown = start(); store.set("list_" + kind, st); draw(); };
+    $("#al-q").oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { st.q = e.target.value; shown = start(); store.set("list_" + kind, st); draw(); }, 150); };
+    $("#al-sec").onchange = (e) => { st.sec = e.target.value; shown = start(); store.set("list_" + kind, st); draw(); };
+    $("#al-only").onchange = (e) => { st.only = e.target.checked; shown = start(); store.set("list_" + kind, st); draw(); };
     draw();
   }
 
@@ -1494,6 +1511,18 @@
         : `<p class="muted tiny">No stage changes, and no moves of 5% or more, for your stocks at the last close.</p>`}</div>`;
   }
 
+  // one chart card for any stock: its live screen stage if it has one, else its open base, else a plain chart
+  function stockCard(r, scr, rule) {
+    let x = null, scName = null, sc = null;
+    for (const [k, v] of Object.entries(scr)) { const st = stageOf(r, v, rule); if (st.length) { x = st[0]; scName = k; sc = v; break; } }
+    if (!x) {
+      const f = r.f[0];
+      if (f) { x = { stage: "forming", base: f, M: f.M }; sc = { abbr: null }; scName = ""; }
+    }
+    if (x) return cardHTML({ r, ...x }, scName, sc);
+    return `<div class="card scard"><div class="hd"><div>${star(r.s)} <a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a><div class="nm">${esc(r.n)}</div></div><div class="px"><b>${inr(r.c)}</b><div class="${cls(r.chg)}">${pct(r.chg, 2)}</div></div></div><canvas data-chart="${esc(r.s)}"></canvas><p class="muted tiny">No open base right now — at a new high or extended.</p></div>`;
+  }
+
   function watchlistPage() {
     const w = wl();
     const rule = playedRule();
@@ -1514,20 +1543,7 @@
       BChart.scatter(cv, pts.map((r) => ({ x: r.SM.rs, y: r.SM.rsMom, label: r.s, color: colQ[quadrant(r.SM.rs, r.SM.rsMom)], r: 4, sym: r.s })), { xmin: 1, xmax: 99, ysym: true, xsplit: 50 });
       cv.onclick = (e) => { const g = cv._sc; if (!g) return; const rc = cv.getBoundingClientRect(); let best = null, bd = 100; for (const p of g.pts) { const dx = g.tx(p.x) - (e.clientX - rc.left), dy = g.ty(p.y) - (e.clientY - rc.top); const dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = p; } } if (best) go("#/stock/" + encodeURIComponent(best.sym)); };
     } else $("#wl-mapbox").innerHTML = '<p class="muted" style="padding:12px">None of your stocks has an RS rating yet (it needs about a year of trading).</p>';
-    const items = [];
-    for (const sym of w) {
-      const r = S.bySym[sym];
-      if (!r) continue;
-      let x = null, scName = null, sc = null;
-      for (const [k, v] of Object.entries(scr)) { const st = stageOf(r, v, rule); if (st.length) { x = st[0]; scName = k; sc = v; break; } }
-      if (!x) {
-        const f = r.f[0];
-        if (f) { x = { stage: "forming", base: f, M: f.M }; sc = { abbr: null }; scName = ""; }
-      }
-      if (x) items.push(cardHTML({ r, ...x }, scName, sc));
-      else items.push(`<div class="card scard"><div class="hd"><div>${star(r.s)} <a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a><div class="nm">${esc(r.n)}</div></div><div class="px"><b>${inr(r.c)}</b><div class="${cls(r.chg)}">${pct(r.chg, 2)}</div></div></div><canvas data-chart="${esc(r.s)}"></canvas><p class="muted tiny">No open base right now — at a new high or extended.</p></div>`);
-    }
-    $("#cards").innerHTML = items.join("");
+    $("#cards").innerHTML = w.map((sym) => S.bySym[sym]).filter(Boolean).map((r) => stockCard(r, scr, rule)).join("");
     observeCharts(app(), (sym) => { const r = S.bySym[sym]; return r && r.f[0] ? r.f[0].M.pivot : null; });
   }
 
