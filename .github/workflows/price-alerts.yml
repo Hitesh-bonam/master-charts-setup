@@ -1,0 +1,44 @@
+name: Price alerts (Telegram)
+
+# Checks every saved price alert and sends a Telegram message when one triggers, even with the site closed.
+# Needs three repository secrets: PROFILE_TOKEN (already set), TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
+# Without the Telegram secrets it does nothing. It only reads your profiles; what was sent is kept in
+# profiles/_notified.json so no alert is sent twice.
+on:
+  schedule:
+    # times are UTC (IST = UTC + 5:30)
+    - cron: "12,42 4-9 * * 1-5"   # every 30 min while NSE is open, 09:42 … 15:42 IST (after each live-price update)
+    - cron: "30 13 * * 1-5"       # 19:00 IST, after the daily scan has published the day's candles
+    - cron: "15 18 * * 1-5"       # 23:45 IST, catches a late daily scan
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list what would be sent (nothing is sent or saved)"
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: price-alerts
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install pyyaml
+      - name: Check alerts and send
+        env:
+          MC_PROFILE_TOKEN: ${{ secrets.PROFILE_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: python -m scanner.notify_alerts
