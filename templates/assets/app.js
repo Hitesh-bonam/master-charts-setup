@@ -517,7 +517,17 @@
     updateWlCount();
     $$(`.star[data-sym="${sym}"]`).forEach((b) => b.classList.toggle("on", w.includes(sym)));
   }
-  function updateWlCount() { const n = wl().length; $("#wl-count").textContent = n ? n : ""; }
+  function updateWlCount() { const n = wl().length; $("#wl-count").textContent = n ? n : ""; fitNav(); }
+  // the top menu never gets cut off: if it doesn't fit beside the search box, it moves to its own row
+  function fitNav() {
+    const top = $(".top"), nav = $(".nav");
+    if (!top || !nav || window.innerWidth <= 720) { if (top) top.classList.remove("nav-wrap"); return; }   // phones: swipeable menu row
+    top.classList.remove("nav-wrap");
+    if (nav.scrollWidth > nav.clientWidth + 1) top.classList.add("nav-wrap");
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(fitNav));
+  if ("ResizeObserver" in window) { let lastW = 0; new ResizeObserver(() => { const w = document.documentElement.clientWidth; if (w !== lastW) { lastW = w; requestAnimationFrame(fitNav); } }).observe(document.documentElement); }
+  document.fonts && document.fonts.ready.then(fitNav);       // the menu's width changes once the web font has loaded
   const star = (sym) => `<button class="star ${wl().includes(sym) ? "on" : ""}" data-sym="${esc(sym)}" title="Watchlist">★</button>`;
 
   // ------------------------------------------------------------------ cards
@@ -977,7 +987,7 @@
     }).join("");
     const notes = store.get("notes", {});
     app().innerHTML = `
-      <div class="stock-top"><div>
+      <div class="stock-top"><div class="sp-title">
         <h1>${star(r.s)} ${esc(r.n)} <span class="muted sp-sym">${esc(r.s)}</span>
           <a class="pill" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}" target="_blank" rel="noopener">NSE ↗</a>
           <a class="pill" href="https://www.bseindia.com/" target="_blank" rel="noopener">BSE ↗</a>
@@ -985,7 +995,7 @@
           <button class="pill sp-notes" id="notes-btn">${notes[r.s] ? "Notes ✎" : "Notes"}</button>
           ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${esc(r.band)}${/^\d/.test(r.band) ? "%" : ""}${r.ser === "BE" ? " · T2T" : ""}</span>` : ""}</h1>
         <div class="muted">${esc(r.sec || "")}${r.ind ? " · " + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div></div>
-        <div style="text-align:right">${(() => { const lq = liveQ(r.s); return lq ? `<b style="font-size:22px">${inr(lq[3])}</b> <span class="${cls(lq[5])}">(${pct(lq[5], 2)})</span>
+        <div class="sp-price">${(() => { const lq = liveQ(r.s); return lq ? `<b style="font-size:22px">${inr(lq[3])}</b> <span class="${cls(lq[5])}">(${pct(lq[5], 2)})</span>
           <div class="tiny"><span class="mk-dot ${marketIsOpen() ? "on" : ""}"></span>${marketIsOpen() ? "Live" : "Last"} · ${esc(S.live.t.slice(11))} IST, delayed · H ${n2(lq[1])} L ${n2(lq[2])}</div>
           <div class="muted tiny">${esc(S.R.asof)} close ${inr(r.c)} (${pct(r.chg, 2)}) · mcap ${crore(SM.mcap)}</div>` : `<b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">(${pct(r.chg, 2)})</span>
           <div class="muted tiny">mcap ${crore(SM.mcap)} · as of ${esc(S.R.asof)}</div>`; })()}
@@ -2315,7 +2325,7 @@
   const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const paList = () => store.get("palerts", []);
   const paSave = (l) => { store.set("palerts", l); updatePaCount(); };
-  function updatePaCount() { const el = $("#pa-count"); if (el) { const n = paList().filter((a) => a.hit && !a.seen).length; el.textContent = n ? n : ""; } }
+  function updatePaCount() { const el = $("#pa-count"); if (el) { const n = paList().filter((a) => a.hit && !a.seen).length; el.textContent = n ? n : ""; } fitNav(); }
   let paBusy = false;
   async function checkPriceAlerts() {
     if (paBusy || !S.R) return; paBusy = true;
@@ -2568,7 +2578,25 @@
     // then, without holding the page up: the profile from GitHub, and today's delayed prices
     pulled.then((changed) => { if (changed) { updateWlCount(); updateAlertCount(); updatePaCount(); setupProfiles(); rerender(); } checkPriceAlerts(); });
     loadLive().then(() => { if (liveOn()) { S.charts = {}; rerender(); } checkPriceAlerts(); });
-    setInterval(async () => { const before = S.live && S.live.t; await loadLive(); if (S.live && S.live.t !== before) { S.charts = {}; checkPriceAlerts(); } }, 10 * 60 * 1000);
+    setInterval(async () => { const before = S.live && S.live.t; await loadLive(); if (S.live && S.live.t !== before) { S.charts = {}; checkPriceAlerts(); rerender(); } await checkNewBuild(); }, 10 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkNewBuild(); });
+  }
+  // a page left open picks up the evening build by itself: every 10 minutes, and whenever the tab comes back
+  let lastBuildCheck = 0;
+  async function checkNewBuild() {
+    if (Date.now() - lastBuildCheck < 60000) return;
+    lastBuildCheck = Date.now();
+    try {
+      const r = await fetch("data/results.json?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) return;
+      const j = await r.json();
+      if (!j.generated || j.generated === S.R.generated) return;
+      S.charts = {}; S.market = null; S.breadth = null; S.tf = null; S.allStocks = null; S.bt = {}; S.ann = null;
+      await loadMain();
+      await loadLive();
+      updateAlertCount(); checkPriceAlerts();
+      rerender();
+    } catch (e) { /* offline: try again later */ }
   }
   start();
 })();

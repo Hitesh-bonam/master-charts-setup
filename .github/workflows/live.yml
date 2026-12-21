@@ -5,9 +5,11 @@ name: Live prices
 # It never touches main, the daily scan or the published site.
 on:
   schedule:
-    - cron: "2,32 4-9 * * 1-5"    # 09:32 … 15:32 IST
-    - cron: "47 3 * * 1-5"        # 09:17 IST, just after the open
-    - cron: "2 10 * * 1-5"        # 15:32 IST, the last prices of the day
+    # GitHub's scheduler drops many scheduled runs when it is busy, so ask every 10 minutes:
+    # whichever ones it does start keep the prices fresh.
+    - cron: "47,57 3 * * 1-5"         # 09:17, 09:27 IST
+    - cron: "*/10 4-9 * * 1-5"        # 09:30 … 15:20 IST
+    - cron: "2,12 10 * * 1-5"         # 15:32, 15:42 IST, the last prices of the day
   workflow_dispatch:
 
 permissions:

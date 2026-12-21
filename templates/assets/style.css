@@ -643,3 +643,16 @@ table.t tbody tr:hover td { background: var(--hover); }
 .tab.tab-list { border-style: dashed; }
 .tab.tab-list.on { border-style: solid; }
 .al-all td .al-name { white-space: normal; display: inline-block; min-width: 180px; }
+
+/* stock page header: the title wraps in its own column, the price block always sits on the right (stacks under on phones) */
+.stock-top { flex-wrap: nowrap; align-items: flex-end; }
+.stock-top .sp-title { flex: 1 1 auto; min-width: 0; }
+.stock-top .sp-price { flex: 0 0 auto; text-align: right; margin-left: auto; max-width: 46%; }
+@media (max-width: 820px) { .stock-top { flex-wrap: wrap; } .stock-top .sp-price { flex: 1 1 100%; max-width: none; text-align: left; margin-left: 0; } }
+
+/* top bar: when the menu would not fit next to the search box, it gets its own row instead of being cut off */
+/* set by app.js (fitNav) whenever the menu would not fit beside the search box */
+.top.nav-wrap { height: auto; flex-wrap: wrap; padding: 8px 16px; row-gap: 4px; }
+.top.nav-wrap .nav { order: 3; flex: 1 1 100%; width: 100%; }
+.top.nav-wrap .search { margin-left: auto; }
+@media (max-width: 1440px) { .search input { width: 200px; } }

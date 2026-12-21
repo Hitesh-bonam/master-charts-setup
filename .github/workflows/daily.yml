@@ -2,14 +2,11 @@ name: Daily scan
 
 on:
   schedule:
-    # GitHub sometimes skips a scheduled run when it is busy, so there are several tries;
-    # each one does nothing if today is already published.
-    - cron: "7 11 * * 1-5"     # 16:37 IST, after the NSE close (off the busy top of the hour)
-    - cron: "37 11 * * 1-5"    # 17:07 IST
-    - cron: "23 12 * * 1-5"    # 17:53 IST
-    - cron: "41 13 * * 1-5"    # 19:11 IST
-    - cron: "17 15 * * 1-5"    # 20:47 IST
-    - cron: "53 17 * * 1-5"    # 23:23 IST last try
+    # GitHub's scheduler delays scheduled runs by hours, or drops them, when it is busy (it skipped all
+    # six tries on 21 Dec 2026). So there is a try every 20 minutes from 16:37 IST to 00:37 IST; the
+    # "gate" job below checks the live site in seconds and stops a try once today is published.
+    - cron: "7,27,47 11-18 * * 1-5"
+    - cron: "7 19 * * 1-5"
   workflow_dispatch:
     inputs:
       backtest:
@@ -33,7 +30,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # a few seconds: is today's close already on the live site? then this try has nothing to do
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      go: ${{ steps.g.outputs.go }}
+    steps:
+      - id: g
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          today=$(TZ=Asia/Kolkata date +%F)
+          owner="${GITHUB_REPOSITORY%%/*}"; repo="${GITHUB_REPOSITORY#*/}"
+          asof=$(curl -fsSL --max-time 20 "https://${owner,,}.github.io/${repo}/data/results.json?t=$(date +%s)" | python3 -c "import sys,json; print(json.load(sys.stdin).get('asof',''))" || echo "")
+          echo "site has $asof, today is $today"
+          if [ "$asof" = "$today" ]; then echo "go=false" >> "$GITHUB_OUTPUT"; else echo "go=true" >> "$GITHUB_OUTPUT"; fi
+
   scan:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 180   # the very first run downloads everything (about an hour); daily runs take minutes
     outputs:
