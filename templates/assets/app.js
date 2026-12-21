@@ -276,7 +276,10 @@
   }
   const liveOn = () => !!(S.live && S.live.day && S.live.day > S.R.asof);
   const liveQ = (sym) => (liveOn() ? (S.live.q || {})[sym] || null : null);        // [o, h, l, last, vol, chg%]
-  const chartLiveKey = (sym) => (sym.startsWith("IDX_") ? "^" + sym.slice(4) : sym.endsWith("_NS") ? sym.slice(0, -3) + ".NS" : sym);
+  // the price a card shows: today's delayed live price when there is one (same as the stock page), else the last close
+  const pxNow = (r) => { const q = liveQ(r.s); return q ? { c: q[3], chg: q[5], tip: `Live, ${S.live.t.slice(11)} IST (delayed)` } : { c: r.c, chg: r.chg, tip: liveOn() ? `No live price for this stock today: close on ${S.R.asof}` : `Close on ${S.R.asof}` }; };
+  const pxHTML = (r) => { const p = pxNow(r); return `<div class="px" title="${esc(p.tip)}"><b>${inr(p.c)}</b><div class="${cls(p.chg)}">${pct(p.chg, 2)}</div></div>`; };
+  const chartLiveKey =(sym) => (sym.startsWith("IDX_") ? "^" + sym.slice(4) : sym.endsWith("_NS") ? sym.slice(0, -3) + ".NS" : sym);
   function istNowParts() {
     const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
     const g = (t) => (p.find((x) => x.type === t) || {}).value;
@@ -560,7 +563,7 @@
             <span class="pill green" data-tip="Pattern types this base matches · base number since the count last reset (a close under the 200-day) · base length">${esc(lab)}</span></div>
           <div class="nm" title="${esc(r.n)}">${esc(r.n)}${r.ind ? " · " + esc(r.ind) : ""}</div>
         </div>
-        <div class="px"><b>${inr(r.c)}</b><div class="${cls(r.chg)}">${pct(r.chg, 2)}</div></div>
+        ${pxHTML(r)}
       </div>
       <canvas data-chart="${esc(r.s)}"></canvas>
       <div class="tags">${playedNote}${tags}</div>
@@ -803,7 +806,9 @@
       return;
     }
     const F_ = ["s", "n", "x", "c", "chg", "t", "mcap", "sec", "d", "code"];
-    const base = S.allStocks.rows.map((a) => { const o = {}; F_.forEach((k, i) => (o[k] = a[i])); const r = S.bySym[o.s]; o.rs = r ? r.SM.rs : null; o.site = !!r; return o; }).filter((o) => o.x & X);
+    const base = S.allStocks.rows.map((a) => { const o = {}; F_.forEach((k, i) => (o[k] = a[i])); const r = S.bySym[o.s];
+      const lq = liveQ(o.s); if (lq) { o.c = lq[3]; o.chg = lq[5]; o.d = S.allStocks.asof; }      /* today's delayed price, as on the stock page */
+      o.rs = r ? r.SM.rs : null; o.site = !!r; return o; }).filter((o) => o.x & X);
     const st = store.get("list_" + kind, { q: "", sec: "", sort: "mcap", dir: -1, only: false });
     const secs = Array.from(new Set(base.map((o) => o.sec).filter(Boolean))).sort();
     const both = base.filter((o) => o.x === 3).length;
@@ -1533,7 +1538,7 @@
       if (f) { x = { stage: "forming", base: f, M: f.M }; sc = { abbr: null }; scName = ""; }
     }
     if (x) return cardHTML({ r, ...x }, scName, sc);
-    return `<div class="card scard"><div class="hd"><div>${star(r.s)} <a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a><div class="nm">${esc(r.n)}</div></div><div class="px"><b>${inr(r.c)}</b><div class="${cls(r.chg)}">${pct(r.chg, 2)}</div></div></div><canvas data-chart="${esc(r.s)}"></canvas><p class="muted tiny">No open base right now — at a new high or extended.</p></div>`;
+    return `<div class="card scard"><div class="hd"><div>${star(r.s)} <a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a><div class="nm">${esc(r.n)}</div></div>${pxHTML(r)}</div><canvas data-chart="${esc(r.s)}"></canvas><p class="muted tiny">No open base right now — at a new high or extended.</p></div>`;
   }
 
   function watchlistPage() {
@@ -1947,7 +1952,7 @@
     const keys = Object.keys(grp).sort((a, b) => (bg === "screen" ? order.indexOf(a) - order.indexOf(b) : grp[b].length - grp[a].length));
     $("#h-bo").innerHTML = list.length ? keys.map((k) => `<div class="h-bgh"><b>${esc(k)}</b> <span class="muted">${grp[k].length}</span></div>
       <div class="h-bos">${grp[k].sort((a, b) => (b.r.SM.rs || 0) - (a.r.SM.rs || 0)).map(({ r, e }) => `<a class="card h-bk" href="#/stock/${encodeURIComponent(r.s)}">
-        <div class="row" style="justify-content:space-between"><b>${esc(r.s)}</b><span><b>${n2(r.c)}</b> <span class="${cls(r.chg)}">${pct(r.chg, 2)}</span></span></div>
+        <div class="row" style="justify-content:space-between"><b>${esc(r.s)}</b>${((p) => `<span title="${esc(p.tip)}"><b>${n2(p.c)}</b> <span class="${cls(p.chg)}">${pct(p.chg, 2)}</span></span>`)(pxNow(r))}</div>
         <div class="muted tiny nm">${esc(r.n)}</div><canvas data-chart="${esc(r.s)}" data-pv="${e.pivot}"></canvas>
         <div class="tiny h-bm"><span>pivot ${n2(e.pivot)}</span><span>${e.tf === "M" ? e.bars + "-month base" : Math.round(e.M.baseWk) + "-week base"}${e.tf ? ` <b class="muted">${e.tf === "W" ? "weekly" : "monthly"} chart</b>` : ""}</span><span>Rel vol ${r.rv ? n2(r.rv, 1) + "×" : "—"}</span><span class="${cls(e.ext)}">${Math.abs(e.ext) < 0.5 ? "at its pivot" : pct(e.ext, 0) + " vs pivot"}</span><span>RS ${r.SM.rs ?? "—"}</span>${bp > 1 ? `<span class="muted">${esc(e.bo.slice(5))}</span>` : ""}</div></a>`).join("")}</div>`).join("")
       : `<p class="muted">No breakouts in this period.</p>`;
@@ -1986,7 +1991,7 @@
           <td>${r ? `<canvas class="an-spark" data-spark="${esc(r.s)}"></canvas>` : ""}</td>
           <td class="tiny"><b>${esc(d)}</b><div class="muted">${esc(tm)}</div></td>
           <td class="an-what">${xs.map(annLine).join("")}</td>
-          <td class="num ${cls(r && r.chg)}">${r ? pct(r.chg, 2) : "—"}</td></tr>`; }).join("")}</tbody></table></div>
+          <td class="num ${cls(r && pxNow(r).chg)}">${r ? pct(pxNow(r).chg, 2) : "—"}</td></tr>`; }).join("")}</tbody></table></div>
         ${rows.length > lim ? `<button class="btn small" id="h-fmore" style="margin-top:8px">Show all ${rows.length}</button>` : ""}`
         : `<p class="muted">No filings ${fc === "since" ? "since the last close" : "here"} yet. The feed fills in as NSE publishes them.</p>`;
       const m = $("#h-fmore"); if (m) m.onclick = () => { drawF.all = true; drawF(); };
