@@ -7,6 +7,12 @@ on:
     # "gate" job below checks the live site in seconds and stops a try once today is published.
     - cron: "7,27,47 11-18 * * 1-5"
     - cron: "7 19 * * 1-5"
+  # backup: GitHub ran none of the schedules above on 21 Dec 2026, while the Announcements job kept running.
+  # So each finished Announcements run also starts this one; the gate lets it through only on a weekday
+  # evening (after 16:30 IST) when today isn't published yet.
+  workflow_run:
+    workflows: ["Announcements"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       backtest:
@@ -39,8 +45,12 @@ jobs:
     steps:
       - id: g
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           today=$(TZ=Asia/Kolkata date +%F)
+          # automatic runs: weekdays from 16:30 IST to 00:59 (then it counts as the previous trading day), never mid-session
+          hm=$(TZ=Asia/Kolkata date +%H%M); dow=$(TZ=Asia/Kolkata date +%u)
+          if [ "$hm" -lt 100 ]; then today=$(TZ=Asia/Kolkata date -d "-1 day" +%F); dow=$(TZ=Asia/Kolkata date -d "-1 day" +%u); hm=2400; fi
+          if [ "$dow" -gt 5 ] || [ "$hm" -lt 1630 ]; then echo "not a weekday evening ($dow $hm IST)"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           owner="${GITHUB_REPOSITORY%%/*}"; repo="${GITHUB_REPOSITORY#*/}"
           asof=$(curl -fsSL --max-time 20 "https://${owner,,}.github.io/${repo}/data/results.json?t=$(date +%s)" | python3 -c "import sys,json; print(json.load(sys.stdin).get('asof',''))" || echo "")
           echo "site has $asof, today is $today"
