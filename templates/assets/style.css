@@ -665,3 +665,93 @@ table.t tbody tr:hover td { background: var(--hover); }
 }
 /* stock page, "On each screen": long status lines wrap instead of making the page wider than the screen */
 @media (max-width: 1100px) { .st-line, .st-when { white-space: normal; } .st-when { min-width: 0; overflow-wrap: anywhere; } }
+
+/* ==========================================================================
+   look v5 — polish for both themes: clearer surfaces, readable small text,
+   one selected-state everywhere, quiet info icons, nothing cut off.
+   ========================================================================== */
+:root:not(.dark) {
+  --bg: #f6f7f9; --ink: #14161f; --muted: #5d6272; --line: #e4e7ed; --grid: #eef0f4; --chip: #eceef3; --hover: #f7f8fb;
+  --inner: #8c91a1; --played: #7d8292; --squat: #a8690f; --on-fill: #ffffff; --seg-on: #ffffff;
+  --lift: 0 1px 2px rgba(20,24,40,.05); --lift-2: 0 10px 28px rgba(20,24,40,.10);
+}
+html.dark {
+  --bg: #11131a; --card: #191c25; --ink: #eceef4; --muted: #a3a9b8; --line: #2a2e3b; --grid: #232733; --chip: #232733; --hover: #1f232e;
+  --inner: #8b91a1; --played: #8b91a1; --on-fill: #0d1017; --seg-on: #3a4052;
+  --lift: none; --lift-2: 0 14px 34px rgba(0,0,0,.45);
+  color-scheme: dark;
+}
+.card, .scard, .stage { box-shadow: var(--lift); }
+.scard, .h-bk, .h-ic { transition: border-color .15s, box-shadow .15s; }
+.scard:hover, .h-bk:hover, .h-ic:hover { border-color: color-mix(in srgb, var(--accent) 38%, var(--line)); box-shadow: var(--lift-2); }
+h1 { font-weight: 620; } h2 { font-size: 20px; font-weight: 620; } h2 .tiny { letter-spacing: 0; }
+.tiny { font-size: 12px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* dark fills are pale, so text on them is dark; light fills keep white text */
+.al-tag.bo, .al-tag.join, .al-tag.climb, .al-tag.played, .al-pill, .nav .al-pill, .al-new { color: var(--on-fill); }
+html.dark .btn.primary, html.dark .lrn-pill.on, html.dark .lrn-n.big, html.dark .pf-av { color: #0d1017; background: #8b98ff; border-color: #8b98ff; }
+
+/* the selected option stands out in both themes */
+.seg button.on, .sp-tabs button.on { background: var(--seg-on); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(20,24,40,.16); }
+.seg button, .sp-tabs button { transition: color .12s, background .12s; }
+
+/* search: icon and pill shape back */
+.top .search input[type=search] { border-radius: 999px; border: 1px solid transparent; padding: 0 14px 0 38px; min-height: 36px;
+  background: var(--chip) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238a91a3' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.8'/%3E%3Cpath d='M10.7 10.7L14 14'/%3E%3C/svg%3E") no-repeat 14px center; }
+.top .search input[type=search]:focus { border-color: var(--accent); background-color: var(--card); }
+::placeholder { color: var(--muted); opacity: .85; }
+
+/* links that are buttons are not underlined; table links underline on hover */
+a.btn, a.pill, .scard .ft a, .h-head a.btn { text-decoration: none; }
+.scard .ft a:hover, table.t td a:hover, .wl-chg a:hover { text-decoration: underline; text-underline-offset: 3px; }
+table.t td a, .wl-chg a { text-decoration: none; font-weight: 600; }
+
+/* card figures: one size for every value, calm labels, quiet info dots */
+.metrics div > span { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+.metrics div b, .metrics div b span { font-size: 13.5px; text-transform: none; letter-spacing: 0; display: inline; }
+.metrics div b span:not(.pos):not(.neg) { color: inherit; }
+.metrics div b span.pos { color: var(--up); } .metrics div b span.neg { color: var(--down); }
+.i { width: 13px; height: 13px; border-color: color-mix(in srgb, var(--muted) 45%, transparent); font-size: 8.5px; opacity: .75; }
+.i:hover { opacity: 1; border-color: var(--accent); color: var(--accent); }
+
+/* home: leaders tables show every period */
+.h-gn { display: inline-block; max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.h-ll table.t.compact td, .h-ll table.t.compact th { padding: 7px 2px; }
+.h-ll table.t.compact td:first-child, .h-ll table.t.compact th:first-child { padding-left: 14px; }
+.h-ll table.t.compact td:last-child, .h-ll table.t.compact th:last-child { padding-right: 12px; }
+.h-ll .hcell { min-width: 44px; padding: 1px 3px; font-size: 12px; }
+@media (max-width: 1100px) { .h-gn { max-width: 260px; } }
+@media (max-width: 760px) { .h-gn { max-width: 116px; } }
+
+/* stock page: name, facts, then one tidy row of links */
+.sp-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.sp-links .pill { display: inline-flex; align-items: center; font: inherit; font-size: 12.5px; font-weight: 500; height: 28px; padding: 0 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+.sp-links span.pill { cursor: default; color: var(--muted); }
+.sp-links a.pill:hover, .sp-links button.pill:hover { background: var(--chip); }
+#sp-tab > .card { max-width: none; }
+
+/* watchlist tiles fill the row; how-it-works picture stays beside its steps */
+.wl-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+/* alerts: tags and symbols line up in columns */
+.al-tag { min-width: 112px; text-align: center; }
+input[type=date] { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 4px 10px; min-height: 32px; }
+input[type=date]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+html.dark .pill.blue { color: #a9b3ff; background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.lrn-dot { color: var(--on-fill); }
+:root:not(.dark) .star.on { color: #b47400; }
+.hcell.neg { color: color-mix(in srgb, var(--down) 78%, var(--ink)); } .hcell.pos { color: color-mix(in srgb, var(--up) 78%, var(--ink)); }
+/* a chart that is still downloading shimmers instead of leaving an empty box (a drawn canvas always has a width) */
+.scard canvas:not([width]), .h-bk canvas:not([width]), .h-ic canvas:not([width]), .bigchart canvas:not([width]) {
+  border-radius: 10px; background: linear-gradient(100deg, var(--chip) 35%, var(--hover) 50%, var(--chip) 65%) 0 0 / 220% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { from { background-position: 120% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .scard canvas, .h-bk canvas, .h-ic canvas, .bigchart canvas { animation: none !important; } }
+
+/* how it works: use the page width; the diagram stays in view beside its steps */
+.learn { max-width: 1120px; } .learn > p { max-width: 860px; }
+@media (min-width: 901px) { .lrn-anat-b > :first-child { position: sticky; top: 76px; } }
+/* cards on phones: the price keeps inside the card, the name gives way */
+.scard .hd > div:first-child { min-width: 0; flex: 1 1 auto; } .scard .px { flex: 0 0 auto; } .scard .nm { max-width: min(280px, 100%); }
+/* price-alert form: every field the same height, so labels line up */
+.pa-form input, .pa-form select, .pa-form .btn { height: 36px; box-sizing: border-box; margin: 0; }

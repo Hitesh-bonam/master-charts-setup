@@ -221,7 +221,18 @@
 
   // ------------------------------------------------------------------ formatting
   const n2 = (x, d = 2) => (x === null || x === undefined || Number.isNaN(x) ? "—" : (+x).toFixed(d));
-  const pct = (x, d = 1, plus = true) => (x === null || x === undefined ? "—" : `${plus && x > 0 ? "+" : ""}${(+x).toFixed(d)}%`);
+  const pct = (x, d = 1, plus = true) => {
+    if (x === null || x === undefined) return "—";
+    const t = (+x).toFixed(d), zero = +t === 0;                 // never "-0.0%" or "+0.0%"
+    return `${plus && x > 0 && !zero ? "+" : ""}${zero ? t.replace("-", "") : t}%`;
+  };
+  // one way to write dates everywhere: "Tue, 22 Dec 2026", "22 Dec 2026", or "22 Dec" within the current data year
+  const dMed = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  const dFull = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" }) + ", " + dMed(d);
+  const dMin = (d) => (d.slice(0, 4) === S.R.asof.slice(0, 4) ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : dMed(d));
+  const t12 = (hm) => { const [h, m] = hm.split(":"); return `${h % 12 || 12}:${m} ${h < 12 ? "am" : "pm"}`; };
+  const updatedAt = () => { const [d, hm] = String(S.R.generated || "").split(" "); return hm ? `${d === S.R.asof ? "" : dMin(d) + ", "}${t12(hm)} IST` : d; };
+  const asofHTML = () => `Data as of <b>${esc(dFull(S.R.asof))}</b> close · updated ${esc(updatedAt())} · ${S.rows.length.toLocaleString("en-IN")} stocks`;
   const inr = (x) => (x === null || x === undefined ? "—" : "₹" + (+x).toLocaleString("en-IN", { maximumFractionDigits: x >= 1000 ? 0 : 2, minimumFractionDigits: x >= 1000 ? 0 : 2 }));
   const crore = (x) => (x === null || x === undefined ? "—" : x >= 100000 ? "₹" + (x / 100000).toFixed(2).replace(/\.?0+$/, "") + "L cr" : x >= 1000 ? "₹" + (x / 1000).toFixed(2).replace(/\.?0+$/, "") + "K cr" : "₹" + Math.round(x).toLocaleString("en-IN") + " cr");
   const cls = (x) => (x > 0 ? "pos" : x < 0 ? "neg" : "");
@@ -253,7 +264,7 @@
     S.rows.forEach(prepRow);
     S.bySym = {};
     for (const r of S.rows) S.bySym[r.s] = r;
-    $("#asof").innerHTML = `Data as of <b>${esc(S.R.asof)}</b> close · updated ${esc(S.R.generated)} · ${S.rows.length.toLocaleString()} stocks`;
+    $("#asof").innerHTML = asofHTML();
     try { S.feed = await getJSON("data/feed.json"); } catch (e) { S.feed = {}; }
   }
 
@@ -294,9 +305,9 @@
   function showMarketStatus() {
     const el = $("#asof"); if (!el) return;
     const open = marketIsOpen();
-    let t = `Data as of <b>${esc(S.R.asof)}</b> close · updated ${esc(S.R.generated)} · ${S.rows.length.toLocaleString()} stocks`;
+    let t = asofHTML();
     const st = `<span class="mk-dot ${open ? "on" : ""}"></span><b>Market ${open ? "open" : "closed"}</b>`;
-    if (liveOn()) t = `${st} · prices at <b>${esc(S.live.t.slice(11))} IST</b> on ${esc(S.live.day)} <span class="muted">(delayed up to ~20 min; ${open ? "they update every 30 min as the market moves" : "the end-of-day build replaces them after the close"})</span> · bases and screens use the ${esc(S.R.asof)} close`;
+    if (liveOn()) t = `${st} · prices at <b>${esc(t12(S.live.t.slice(11)))} IST</b> on ${esc(dFull(S.live.day))} <span class="muted">(delayed up to ~20 min; ${open ? "they update every 30 min as the market moves" : "the end-of-day build replaces them after the close"})</span> · bases and screens use the ${esc(dMin(S.R.asof))} close`;
     else t = `${st} · ${t}`;
     el.innerHTML = t;
   }
@@ -548,7 +559,7 @@
       c("tcount", M.tcount ?? "—", tipOf("tcount") + (M.cons && x.base.cons ? " Depths: " + x.base.cons.map((d) => d + "%").join(" → ") : ""));
     } else {
       const e = x.ep;
-      cells.push(`<div><span>Breakout${info("", "The first close above the pivot of a base that passed the screen the day before.")}</span><b>${esc(e.bo.slice(5))}</b></div>`);
+      cells.push(`<div><span>Breakout${info("", "The first close above the pivot of a base that passed the screen the day before.")}</span><b>${esc(dMin(e.bo))}</b></div>`);
       c("pivot", inr(e.pivot));
       cells.push(`<div><span>From pivot${info("", "Today's close vs the pivot it broke out of.")}</span><b class="${cls(e.ext)}">${pct(e.ext)}</b></div>`);
       cells.push(`<div><span>Peak${info("", "Highest high since the breakout, vs the pivot.")}</span><b>${pct(e.peak, 0)}</b></div>`);
@@ -575,7 +586,7 @@
       <div class="hd">
         <div>
           <div class="row" style="gap:6px">${star(r.s)}<a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a>
-            <span class="pill" data-tip="${esc(STAGE_TIP[x.stage])}" style="background:var(--${x.stage});color:#fff">${STAGE_NAME[x.stage]}</span>
+            <span class="pill" data-tip="${esc(STAGE_TIP[x.stage])}" style="background:var(--${x.stage});color:var(--on-fill)">${STAGE_NAME[x.stage]}</span>
             <span class="pill green" data-tip="Pattern types this base matches · base number since the count last reset (a close under the 200-day) · base length">${esc(lab)}</span></div>
           <div class="nm" title="${esc(r.n)}">${esc(r.n)}${r.ind ? " · " + esc(r.ind) : ""}</div>
         </div>
@@ -693,7 +704,7 @@
       let html = `<h3>What changed</h3>`;
       let day = null;
       for (const ev of feed.slice(0, 200)) {
-        if (ev.d !== day) { day = ev.d; html += `<div class="day">${esc(day)}</div>`; }
+        if (ev.d !== day) { day = ev.d; html += `<div class="day">${esc(dFull(day))}</div>`; }
         html += `<div class="ev"><i class="k ${esc(ev.k)}"></i><a href="#/stock/${encodeURIComponent(ev.s)}">${esc(ev.s)}</a> ${esc(ev.t)}</div>`;
       }
       fd.innerHTML = html;
@@ -830,7 +841,7 @@
     const both = base.filter((o) => o.x === 3).length;
     app().innerHTML = `<div class="tabs">${tabs}</div>
       <div class="screen-head"><div><h1>${EX} · all stocks</h1>
-        <p class="blurb">Every company share that traded on ${EX} in the last ${S.allStocks.counts ? S.allStocks.counts.days.length + " sessions" : "two weeks"}: <b>${base.length.toLocaleString("en-IN")}</b> stocks${kind === "bse" ? `, ${both.toLocaleString("en-IN")} of them also on NSE` : `, ${both.toLocaleString("en-IN")} of them also on BSE`}. Prices as of the ${esc(S.allStocks.asof)} close. Stocks with a chart on this site link to it; the rest open on TradingView.</p>
+        <p class="blurb">Every company share that traded on ${EX} in the last ${S.allStocks.counts ? S.allStocks.counts.days.length + " sessions" : "two weeks"}: <b>${base.length.toLocaleString("en-IN")}</b> stocks${kind === "bse" ? `, ${both.toLocaleString("en-IN")} of them also on NSE` : `, ${both.toLocaleString("en-IN")} of them also on BSE`}. Prices as of the ${esc(dFull(S.allStocks.asof))} close. Stocks with a chart on this site link to it; the rest open on TradingView.</p>
         <p class="muted tiny">${kind === "nse" ? "NSE's own “stocks traded” figure counts every security: ETFs, government bonds, gold bonds, REITs and InvITs as well. This list is company shares only (ISIN starting INE, series EQ, BE, BZ, SM or ST)." : "BSE's “listed companies” figure (about 5,900) includes companies that are suspended or didn't trade. This list is company shares that actually traded (ISIN starting INE), without bonds, ETFs and funds."}${S.allStocks.source === "site prices" ? " Today the exchange files couldn't be read, so this shows the stocks the site holds prices for." : ""}</p></div></div>
       <div class="toolbar">
         <input id="al-q" type="search" placeholder="Search symbol or name…" value="${esc(st.q)}" style="width:240px" autocomplete="off" spellcheck="false">
@@ -994,17 +1005,17 @@
     const notes = store.get("notes", {});
     app().innerHTML = `
       <div class="stock-top"><div class="sp-title">
-        <h1>${star(r.s)} ${esc(r.n)} <span class="muted sp-sym">${esc(r.s)}</span>
-          <a class="pill" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}" target="_blank" rel="noopener">NSE ↗</a>
+        <h1>${star(r.s)} ${esc(r.n)} <span class="muted sp-sym">${esc(r.s)}</span></h1>
+        <div class="sp-links"><a class="pill" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}" target="_blank" rel="noopener">NSE ↗</a>
           <a class="pill" href="https://www.bseindia.com/" target="_blank" rel="noopener">BSE ↗</a>
           <a class="pill" href="#/price-alerts?s=${encodeURIComponent(r.s)}" title="Get told when the price reaches a level">🔔 Price alert${(store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length || "") && " (" + store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length + ")"}</a>
           <button class="pill sp-notes" id="notes-btn">${notes[r.s] ? "Notes ✎" : "Notes"}</button>
-          ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${esc(r.band)}${/^\d/.test(r.band) ? "%" : ""}${r.ser === "BE" ? " · T2T" : ""}</span>` : ""}</h1>
+          ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${esc(r.band)}${/^\d/.test(r.band) ? "%" : ""}${r.ser === "BE" ? " · T2T" : ""} band</span>` : ""}</div>
         <div class="muted">${esc(r.sec || "")}${r.ind ? " · " + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div></div>
         <div class="sp-price">${(() => { const lq = liveQ(r.s); return lq ? `<b style="font-size:22px">${inr(lq[3])}</b> <span class="${cls(lq[5])}">(${pct(lq[5], 2)})</span>
           <div class="tiny"><span class="mk-dot ${marketIsOpen() ? "on" : ""}"></span>${marketIsOpen() ? "Live" : "Last"} · ${esc(S.live.t.slice(11))} IST, delayed · H ${n2(lq[1])} L ${n2(lq[2])}</div>
-          <div class="muted tiny">${esc(S.R.asof)} close ${inr(r.c)} (${pct(r.chg, 2)}) · mcap ${crore(SM.mcap)}</div>` : `<b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">(${pct(r.chg, 2)})</span>
-          <div class="muted tiny">mcap ${crore(SM.mcap)} · as of ${esc(S.R.asof)}</div>`; })()}
+          <div class="muted tiny">${esc(dMin(S.R.asof))} close ${inr(r.c)} (${pct(r.chg, 2)}) · mcap ${crore(SM.mcap)}</div>` : `<b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">(${pct(r.chg, 2)})</span>
+          <div class="muted tiny">mcap ${crore(SM.mcap)} · as of ${esc(dMed(S.R.asof))}</div>`; })()}
           ${(wlMeta()[r.s] || {}).d ? `<div class="tiny sp-added">★ In your watchlist since ${esc(new Date(wlMeta()[r.s].d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }))}${wlMeta()[r.s].c ? ` at ${inr(wlMeta()[r.s].c)} · <span class="${cls(r.c - wlMeta()[r.s].c)}">${pct((r.c / wlMeta()[r.s].c - 1) * 100)}</span> since` : ""}</div>` : ""}
           <div class="muted tiny">O ${n2(r.o)} H ${n2(r.h)} L ${n2(r.l)} · Vol ${r.v.toLocaleString("en-IN")} (${n2(r.rv, 1)}× median) · ₹${n2(r.t1)} cr traded</div></div></div>
       <div id="notes-box"></div>
@@ -1134,13 +1145,20 @@
     }));
     const wm = wlMeta()[r.s];
     if (wm && wm.d) { opts.addedOn = wm.d; opts.addedAt = wm.c; }
-    const myAnn = (await annData()).filter((x) => x.sym === r.s && x.kind !== "bm");
-    $("#sp-ann-n").textContent = myAnn.length ? `${myAnn.length} in the last 45 days, newest first` : "";
-    $("#sp-ann").innerHTML = myAnn.length ? `<div class="card an-card">${myAnn.map(annLine).join("")}</div>` : `<p class="muted">No filings in the last 45 days.</p>`;
-    const annSet = new Set(myAnn.map((x) => x.t.slice(0, 10)));
-    $("#anns").checked = store.get("biganns", true);
-    opts.annDates = $("#anns").checked ? annSet : null;
-    $("#anns").onchange = (e) => { store.set("biganns", e.target.checked); opts.annDates = e.target.checked ? annSet : null; draw(); };
+    let annSet = null;
+    const annBox = $("#sp-ann"), annN = $("#sp-ann-n"), annChk = $("#anns");
+    annChk.checked = store.get("biganns", true);
+    annBox.innerHTML = '<p class="muted">Loading announcements…</p>';
+    annData().then((all) => {            // a big file: the chart and the tabs don't wait for it
+      if (!annBox.isConnected) return;   // the user is already on another page
+      const myAnn = all.filter((x) => x.sym === r.s && x.kind !== "bm");
+      annN.textContent = myAnn.length ? `${myAnn.length} in the last 45 days, newest first` : "";
+      annBox.innerHTML = myAnn.length ? `<div class="card an-card">${myAnn.map(annLine).join("")}</div>` : `<p class="muted">No filings in the last 45 days.</p>`;
+      annSet = new Set(myAnn.map((x) => x.t.slice(0, 10)));
+      opts.annDates = annChk.checked ? annSet : null;
+      draw();
+    });
+    annChk.onchange = (e) => { store.set("biganns", e.target.checked); opts.annDates = e.target.checked ? annSet : null; draw(); };
     draw();
 
     // ---------------- tabs under the chart
@@ -1378,7 +1396,7 @@
     el.innerHTML = `<div class="row" style="margin-bottom:10px"><div class="seg" id="tf">${[[21, "1M"], [63, "3M"], [126, "6M"], [252, "1Y"], [504, "2Y"], [1260, "5Y"], [0, "Max"]].map(([v, t]) => `<button data-v="${v}" class="${v === tf ? "on" : ""}">${t}</button>`).join("")}</div>
       <span class="muted tiny">Universe: NSE stocks with price ≥ ₹${S.R.universe.min_price} and median turnover ≥ ₹${S.R.universe.min_turnover_cr} cr. Each day's numbers use only that day's data.</span></div>
       <div class="card" style="margin-bottom:14px;overflow:auto"><table class="t"><tr><th></th><th class="num">Today</th><th class="num">1 week ago</th><th class="num">1 month ago</th><th class="num">3 months ago</th></tr>
-        ${sumRows.map(([k, t]) => `<tr><td>${t}</td>${[0, 5, 21, 63].map((b) => `<td class="num">${last(k, b) ?? "—"}</td>`).join("")}</tr>`).join("")}</table></div>
+        ${sumRows.map(([k, t]) => `<tr><td>${t}</td>${[0, 5, 21, 63].map((b) => `<td class="num">${last(k, b) == null ? "—" : t[0] === "%" ? n2(last(k, b), 1) + "%" : last(k, b).toLocaleString("en-IN")}</td>`).join("")}</tr>`).join("")}</table></div>
       <div class="mgrid">
         <div class="card mcard"><h3>% of stocks above their moving averages <select id="ma-set"><option value="sma">SMA 10/20/50/200</option><option value="sma2">SMA 100/150/200</option><option value="ema">EMA 10/21/50/200</option></select></h3><canvas id="c-ma"></canvas></div>
         <div class="card mcard"><h3>Nifty 500 vs % in confirmed uptrend${info("", "Confirmed uptrend: close above the 150 and 200-day SMAs with the 150 above the 200.")}</h3><canvas id="c-up"></canvas></div>
@@ -1471,7 +1489,7 @@
 
   function indicesTab(el) {
     const rows = (S.market.indices || []).map((x) => ({ name: x.name, tk: x.tk, c: x.c, r1d: x.r1d, r1w: x.r1w, r1m: x.r1m, r3m: x.r3m, r6m: x.r6m, r1y: x.r1y, rytd: x.rytd, rs: x.rs, rsMom: x.rsMom, vs50: x.vs50, vs200: x.vs200, fromHigh: x.fromHigh }));
-    el.innerHTML = `<p class="ix-asof"><b>Prices as of the ${esc(new Date((S.market.asof || S.R.asof) + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }))} close</b> <span class="muted">· last updated ${esc(S.R.generated)}</span></p>
+    el.innerHTML = `<p class="ix-asof"><b>Prices as of the ${esc(dFull(S.market.asof || S.R.asof))} close</b> <span class="muted">· last updated ${esc(updatedAt())}</span></p>
       <p class="muted">Every NSE index we track, plus BSE Sensex and India VIX. RS = the index's weighted 3/6/9/12-month return ranked against all stocks. Click a name for its chart.</p><div id="ix-tbl"></div><div id="ix-chart"></div>`;
     sortableTable($("#ix-tbl"), [["name", "Index"], ["c", "Close"], ["r1d", "1D"], ["r1w", "1W"], ["r1m", "1M"], ["r3m", "3M"], ["r6m", "6M"], ["r1y", "1Y"], ["rytd", "YTD"], ["rs", "RS"], ["rsMom", "ΔRS"], ["vs50", "vs 50D"], ["vs200", "vs 200D"], ["fromHigh", "Off 52w high"]],
       rows, (k, v, row) => k === "name" ? `<a href="javascript:void 0" data-tk="${esc(row.tk)}">${esc(v)}</a>` : k === "c" ? n2(v) : k === "rs" || k === "rsMom" ? esc(v ?? "—") : k === "fromHigh" ? pct(-v) : `<span class="${cls(v)}">${pct(v)}</span>`, "heat", "r1m");
@@ -1711,7 +1729,7 @@
     const trades = res.trades_list.slice(0, 600).map((t) => ({ sym: t.sym, in: Fd.dates[t.g], out: t.xg === null ? "open" : Fd.dates[Math.min(t.xg, Fd.dates.length - 1)],
       entry: t.entry, exit: t.exit, ret: t.ret, days: t.days, why: t.why, rs: t.rs }));
     sortableTable($("#trd"), [["sym", "Stock"], ["in", "Bought"], ["entry", "At"], ["out", "Sold"], ["exit", "At"], ["ret", "Return"], ["days", "Sessions"], ["why", "Exit"], ["rs", "RS"]], trades,
-      (k, v) => (k === "sym" ? `<a href="#/stock/${encodeURIComponent(v)}">${esc(v)}</a>` : k === "ret" ? `<span class="${cls(v)}">${pct(v)}</span>` : k === "entry" || k === "exit" ? (v === null ? "—" : n2(v)) : esc(v)));
+      (k, v) => (k === "sym" ? `<a href="#/stock/${encodeURIComponent(v)}">${esc(v)}</a>` : k === "ret" ? `<span class="${cls(v)}">${pct(v)}</span>` : k === "entry" || k === "exit" ? (v === null ? "—" : n2(v)) : (k === "in" || k === "out") && /^\d{4}-/.test(v) ? esc(dMed(v)) : esc(v)));
   }
 
   // ------------------------------------------------------------------ announcements
@@ -1731,6 +1749,7 @@
 
   // small 3-month line of closes, drawn when it scrolls into view
   function sparkDraw(cv, d) {
+    cv._re = () => sparkDraw(cv, d);
     const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
     if (!W || !H) return;
     cv.width = W * dpr; cv.height = H * dpr;
@@ -1763,6 +1782,7 @@
   const TYPE_NAME = { MYB: "Multi-year breakout", VCP: "VCP", Sky: "Blue sky", IPO: "IPO base" };
 
   function miniBars(cv, a, b) {          // last N sessions: a% (green, from the top) vs b% (red, from the bottom)
+    cv._re = () => miniBars(cv, a, b);
     const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
     if (!W || !H) return;
     cv.width = W * dpr; cv.height = H * dpr;
@@ -1913,13 +1933,14 @@
       const upN = total.filter((g) => (g.chg ?? g.r1d) > 0).length;
       el.innerHTML = `<div class="card h-gt"><div class="row" style="justify-content:space-between;padding:10px 12px 0"><b>${esc(title)} <span class="muted">${total.length}</span></b><span class="muted tiny">${upN} up on the day</span></div><div class="tbl"></div>
         ${all.length > 8 && lf !== "all" ? `<button class="btn small h-more" style="margin:8px 12px">${showAll ? "Show fewer" : "Show all " + all.length}</button>` : ""}</div>`;
-      const cols = isIdx ? [["g", title.slice(0, -1)], ["rs", "RS"], ["d1", "1D"], ["w1", "1 Wk"], ["m1", "1 Mth"], ["m3", "3 Mths"]]
-        : [["g", title.slice(0, -1)], ["rs", "RS"], ["upx", "Up"], ["d1", "1D"], ["w1", "1 Wk"], ["m1", "1 Mth"], ["m3", "3 Mths"]];
+      const one = { Industries: "Industry", Sectors: "Sector", "Sector indices": "Index" }[title] || title;
+      const cols = isIdx ? [["g", one], ["rs", "RS"], ["d1", "1D"], ["w1", "1W"], ["m1", "1M"], ["m3", "3M"]]
+        : [["g", one], ["rs", "RS"], ["upx", "Up"], ["d1", "1D"], ["w1", "1W"], ["m1", "1M"], ["m3", "3M"]];
       const data = shown.map((g) => ({ g: g.g, rs: g.rs, upx: g.up !== undefined ? g.up : null, n: g.n, d1: g.chg ?? g.r1d, w1: g.r1w, m1: g.r1m, m3: g.r3m, tk: g.tk }));
       const hc = (v) => (v === null || v === undefined ? "" : v > 0 ? `style="background:color-mix(in srgb, var(--up) ${Math.min(30, 6 + Math.abs(v) * 3)}%, transparent)"` : `style="background:color-mix(in srgb, var(--down) ${Math.min(30, 6 + Math.abs(v) * 3)}%, transparent)"`);
       sortableTable($(".tbl", el), cols, data, (k, v, r) => {
-        if (k === "g") return isIdx ? esc(v) : `<a href="javascript:void 0" data-hg="${esc(v)}" data-hk="${esc(title)}">${esc(v)}</a>`;
-        if (k === "upx") return v === null ? "—" : `${v} of ${r.n}`;
+        if (k === "g") return isIdx ? `<span class="h-gn">${esc(v)}</span>` : `<a class="h-gn" title="${esc(v)}" href="javascript:void 0" data-hg="${esc(v)}" data-hk="${esc(title)}">${esc(v)}</a>`;
+        if (k === "upx") return v === null ? "—" : `<span title="${v} of ${r.n} stocks up">${v}/${r.n}</span>`;
         if (k === "rs") return esc(v ?? "—");
         return `<span class="hcell ${cls(v)}" ${hc(v)}>${pct(v)}</span>`;
       }, "compact");
@@ -2076,10 +2097,10 @@
         g("up", `<path d="M20 230 L60 205 L95 185 L130 150 L160 120" class="an-p"/>${t(28, 250, "prior uptrend")}`) +
         g("base", `<rect x="160" y="88" width="250" height="122" rx="6" class="an-box"/>${t(232, 228, "FORMING A BASE", "an-cap")}`) +
         g("con", `<path d="M160 100 L200 190 L240 104 L280 160 L320 108 L350 140 L380 110 L400 124" class="an-p"/>${t(196, 205, "−25%", "an-sm")}${t(276, 176, "−15%", "an-sm")}${t(346, 156, "−8%", "an-sm")}${t(300, 82, "swings tighten", "an-sm")}`) +
-        g("piv", `<line x1="150" y1="98" x2="600" y2="98" class="an-pv"/>${t(430, 92, "pivot — the lid it must clear")}`) +
-        g("bo", `<path d="M400 124 L430 96 L450 70" class="an-p an-bo"/>${t(440, 116, "BREAKOUT ↑", "an-cap an-up")}`) +
+        g("piv", `<line x1="150" y1="98" x2="600" y2="98" class="an-pv"/>${t(464, 116, "pivot — the lid it must clear")}`) +
+        g("bo", `<path d="M400 124 L430 96 L450 70" class="an-p an-bo"/>${t(464, 136, "BREAKOUT ↑", "an-cap an-up")}`) +
         g("climb", `<path d="M450 70 L480 78 L510 52 L540 60 L580 30 L610 22" class="an-p"/>${t(520, 82, "CLIMBING", "an-cap")}`) +
-        g("vol", vols([[165, 40, 0], [185, 34, 0], [205, 30, 1], [225, 26, 1], [245, 22, 0], [265, 20, 1], [285, 16, 0], [305, 14, 1], [325, 12, 1], [345, 10, 0], [365, 9, 1], [385, 8, 1], [435, 46, 1], [455, 34, 1]]) + t(170, 255, "volume dries up in the base — buying stays the heavier side", "an-sm")),
+        g("vol", vols([[165, 40, 0], [185, 34, 0], [205, 30, 1], [225, 26, 1], [245, 22, 0], [265, 20, 1], [285, 16, 0], [305, 14, 1], [325, 12, 1], [345, 10, 0], [365, 9, 1], [385, 8, 1], [435, 46, 1], [455, 34, 1]]) + t(160, 246, "volume dries up in the base — buying stays the heavier side", "an-sm")),
       sky: () =>
         g("sky", `<rect x="120" y="14" width="500" height="64" rx="6" class="an-sky"/>${t(250, 50, "OPEN SKY — nothing ever traded up here", "an-cap")}`) +
         `<path d="M20 250 L60 220 L100 200 L140 150 L170 98" class="an-p"/>` +
@@ -2277,7 +2298,7 @@
     const w = wl();
     const items = all.filter((a) => kinds.includes(alertKind(a.k)) && (!screen || a.screens.includes(screen)) && (!onlyWl || w.includes(a.s)));
     const latest = all.length ? all[0].d : "";
-    const nice = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    const nice = dFull;
     let html = `<h1>Recent alerts</h1>
       <p class="muted">Every stock that started a new stage on one of the screens: a new base forming, a fresh breakout, the day it started climbing, or the day it played out.
       Each stock is alerted once, on the day it happens — not again the next day while it stays in that stage. The last ${new Set(all.map((a) => a.d)).size || 0} market days are kept.</p>
@@ -2423,7 +2444,7 @@
         : `<p class="muted">${l.length ? "No alerts in this view." : "No price alerts yet. Add one above, or use the 🔔 Price alert button on any stock's page."}</p>`}`;
     const hint = () => {
       const s = $("#pa-s").value.trim().toUpperCase(), r = S.bySym[s];
-      $("#pa-hint").innerHTML = r ? `${esc(r.n)} · ${liveQ(s) ? `now ${inr(nowPx(s))} (live, ${esc(S.live.t.slice(11))} IST)` : `last close ${inr(r.c)} on ${esc(S.R.asof)}`}${r.f.length ? ` · nearest pivot ${inr(r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot)} <button class="btn small" id="pa-usepv">Use it</button>` : ""}` : s ? "Not in today's list of stocks: check the symbol (NSE symbols, e.g. RELIANCE)." : "";
+      $("#pa-hint").innerHTML = r ? `${esc(r.n)} · ${liveQ(s) ? `now ${inr(nowPx(s))} (live, ${esc(S.live.t.slice(11))} IST)` : `last close ${inr(r.c)} on ${esc(dMed(S.R.asof))}`}${r.f.length ? ` · nearest pivot ${inr(r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot)} <button class="btn small" id="pa-usepv">Use it</button>` : ""}` : s ? "Not in today's list of stocks: check the symbol (NSE symbols, e.g. RELIANCE)." : "";
       const u = $("#pa-usepv"); if (u) u.onclick = () => { $("#pa-l").value = r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot; $("#pa-c").value = "close_up"; };
     };
     $("#pa-s").oninput = hint; hint();
@@ -2527,6 +2548,18 @@
     const back = !navByClick && scrollMem[h] != null;     // Back / Forward: return to where you were on that page
     navByClick = false;
     if (!back) window.scrollTo({ top: section === "s" ? window.scrollY : 0 });
+    const backY = back ? scrollMem[h] : 0;
+    let placed = false;
+    if (back) {
+      userMoved = false;
+      const t0 = Date.now();
+      const place = () => {
+        if (myRoute !== routeSeq || userMoved || placed) return;
+        if (document.documentElement.scrollHeight >= backY + window.innerHeight - 40) { window.scrollTo({ top: backY }); if (Math.abs(window.scrollY - backY) < 50) placed = true; }
+        if (!placed && Date.now() - t0 < 15000) setTimeout(place, 60);
+      };
+      setTimeout(place, 30);
+    }
     try {
       if (section === "home") await homePage(q);
       else if (section === "s" && /^all-(nse|bse)$/.test(parts[1] || "")) await allStocksPage(parts[1].slice(4), q, myRoute);
@@ -2545,17 +2578,17 @@
       app().innerHTML = `<p class="neg">Something went wrong: ${esc(e.message)}</p>`;
     }
     if (back && myRoute === routeSeq) {
-      const y = scrollMem[h];
-      const go2 = () => { if (myRoute === routeSeq) window.scrollTo({ top: y }); };
+      const go2 = () => { if (myRoute === routeSeq && !userMoved) { placed = true; window.scrollTo({ top: backY }); } };
       go2(); requestAnimationFrame(go2); setTimeout(go2, 150);   // again once late images/charts have sized the page
     }
   }
   // remember each page's scroll position, so Back returns to the same card
   const scrollMem = {};
-  let navByClick = false, scrollT = null;
+  let navByClick = false, scrollT = null, userMoved = false;     // userMoved: never pull the page back from under someone scrolling
+  for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"]) window.addEventListener(ev, () => { userMoved = true; }, { passive: true, capture: true });
   history.scrollRestoration = "manual";
   window.addEventListener("scroll", () => { clearTimeout(scrollT); const h = location.hash.slice(1) || "/"; scrollT = setTimeout(() => { if ((location.hash.slice(1) || "/") === h) scrollMem[h] = window.scrollY; }, 80); }, { passive: true });
-  document.addEventListener("click", (e) => { const a = e.target.closest && e.target.closest('a[href^="#"]'); if (a) { scrollMem[location.hash.slice(1) || "/"] = window.scrollY; navByClick = true; } }, true);
+  document.addEventListener("click", (e) => { const a = e.target.closest && e.target.closest('a[href^="#"]'); if (a) { scrollMem[location.hash.slice(1) || "/"] = window.scrollY; navByClick = (a.getAttribute("href").slice(1) || "/") !== (location.hash.slice(1) || "/"); } }, true);   // a link to the page already open changes nothing
 
   let resizeT = null;
   window.addEventListener("resize", () => {

@@ -58,6 +58,7 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const niceDate = (s) => +s.slice(8, 10) + " " + MONTHS[+s.slice(5, 7) - 1] + " " + s.slice(0, 4);
   const fmtP = (x) => (x === null || x === undefined || !isFinite(x) ? "—" : x >= 1000 ? x.toFixed(1) : x.toFixed(2));
   const maName = (n) => n.toUpperCase().replace(/^(SMA|EMA)(\d+)/, (_, a, b) => (a === "SMA" ? "MA" : "EMA") + b);
 
@@ -95,7 +96,7 @@
       up: css("--up", "#16a34a"), down: css("--down", "#dc2626"), grid: css("--grid", "#eef0f3"),
       text: css("--muted", "#6b7280"), ink: css("--ink", "#111827"), base: css("--base", "#16a34a"),
       inner: css("--inner", "#6b7280"), pivot: css("--pivot", "#15803d"), squat: css("--squat", "#d97706"),
-      bg: css("--card", "#ffffff"), ma: [css("--ma1", "#2563eb"), css("--ma2", "#9ca3af"), css("--ma3", "#db2777"), css("--ma4", "#f59e0b")],
+      bg: css("--card", "#ffffff"), onTag: css("--on-fill", "#ffffff"), ma: [css("--ma1", "#2563eb"), css("--ma2", "#9ca3af"), css("--ma3", "#db2777"), css("--ma4", "#f59e0b")],
     };
     const N = d.c.length;
     if (!N) return;
@@ -150,6 +151,10 @@
       ctx.strokeStyle = col.grid; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, vTop + volH); ctx.stroke();
     });
 
+    // labels never sit on top of each other: on small charts one that has no room is left out
+    const small = !big && H < 180, taken = [], labels = [];
+    const room = (x, y, w, h) => !taken.some((r) => x < r[0] + r[2] + 3 && x + w + 3 > r[0] && y < r[1] + r[3] + 1 && y + h + 1 > r[1]);
+
     // ---- bases
     if (opts.showBases !== false) {
       for (const b of d.bases || []) {
@@ -165,12 +170,7 @@
         ctx.strokeRect(Math.round(x1) + 0.5, Math.round(y1) + 0.5, Math.round(x2 - x1), Math.round(y2 - y1));
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
-        if (b.lab && x2 - x1 > 18) {
-          ctx.font = (big ? "600 11px" : "9.5px") + " Inter, system-ui, sans-serif";
-          ctx.textAlign = "left"; ctx.textBaseline = "bottom";
-          ctx.fillStyle = inner ? col.inner : col.pivot;
-          ctx.fillText(b.lab, Math.max(x1 + 3, padL + 3), y1 - 3);
-        }
+        if (b.lab && x2 - x1 > 18) labels.push({ b, inner, x: Math.max(x1 + 3, padL + 3), y: y1 - 3 });
         // breakout arrow
         if (big && !b.forming && inView(b.b)) {
           const x = tx(b.b), y = ty(d.h[b.b]) - 6;
@@ -275,15 +275,33 @@
     for (const k in d.hv || {}) {
       const i = +k;
       if (!inView(i)) continue;
-      ctx.fillText(d.hv[k], tx(i), Math.max(vTop + 8, vy(d.v[i]) - 1));
+      const hx = tx(i), hy = Math.max(vTop + 8, vy(d.v[i]) - 1), hw = ctx.measureText(d.hv[k]).width;
+      if (hx - hw / 2 < padL || hx + hw / 2 > padL + plotW || !room(hx - hw / 2, hy - 9, hw, 9)) continue;
+      taken.push([hx - hw / 2, hy - 9, hw, 9]);
+      ctx.fillText(d.hv[k], hx, hy);
+    }
+
+    // ---- base labels: the forming base first, then the newest, outer before inner
+    labels.sort((p, q) => (q.b.forming ? 1 : 0) - (p.b.forming ? 1 : 0) || (p.inner ? 1 : 0) - (q.inner ? 1 : 0) || q.b.b - p.b.b);
+    ctx.font = (big ? "600 11px" : "9.5px") + " Inter, system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+    let shown = 0;
+    for (const L of labels) {
+      if (small && shown >= 2) break;
+      if (L.y < (big ? 10 : 8)) continue;                       // its lid is above the visible prices
+      const w = ctx.measureText(L.b.lab).width, h = big ? 12 : 10;
+      const x = Math.max(padL + 3, Math.min(L.x, padL + plotW - w - 2)), y = Math.max(h, L.y);
+      if (!room(x, y - h, w, h)) { if (!big) continue; }        // the big chart keeps every label
+      taken.push([x, y - h, w, h]); shown++;
+      ctx.globalAlpha = 0.8; ctx.fillStyle = col.bg; ctx.fillRect(x - 1, y - h, w + 2, h); ctx.globalAlpha = 1;
+      ctx.fillStyle = L.inner ? col.inner : col.pivot; ctx.fillText(L.b.lab, x, y);
     }
 
     // ---- marks
-    const m = d.marks || {};
-    ctx.lineWidth = 1.5;
-    for (const i of m.sq || []) { if (!inView(i)) continue; ctx.strokeStyle = col.squat; ctx.beginPath(); ctx.arc(tx(i), ty(d.h[i]) - 6, 3.5, 0, Math.PI * 2); ctx.stroke(); }
-    for (const i of m.fp || []) { if (!inView(i)) continue; ctx.fillStyle = col.down; ctx.beginPath(); ctx.arc(tx(i), ty(d.h[i]) - 13, 2.6, 0, Math.PI * 2); ctx.fill(); }
-    for (const i of m.so || []) { if (!inView(i)) continue; ctx.fillStyle = col.ma[0]; ctx.beginPath(); ctx.arc(tx(i), ty(d.l[i]) + 6, 2.4, 0, Math.PI * 2); ctx.fill(); }
+    const m = d.marks || {}, mk = small ? 0.62 : 1;
+    ctx.lineWidth = small ? 1.1 : 1.5;
+    for (const i of m.sq || []) { if (!inView(i)) continue; ctx.strokeStyle = col.squat; ctx.beginPath(); ctx.arc(tx(i), ty(d.h[i]) - 6 * mk, 3.5 * mk, 0, Math.PI * 2); ctx.stroke(); }
+    for (const i of m.fp || []) { if (!inView(i)) continue; ctx.fillStyle = col.down; ctx.beginPath(); ctx.arc(tx(i), ty(d.h[i]) - 13 * mk, 2.6 * mk, 0, Math.PI * 2); ctx.fill(); }
+    for (const i of m.so || []) { if (!inView(i)) continue; ctx.fillStyle = col.ma[0]; ctx.beginPath(); ctx.arc(tx(i), ty(d.l[i]) + 6 * mk, 2.4 * mk, 0, Math.PI * 2); ctx.fill(); }
 
     // ---- pivot line
     if (opts.pivot && opts.pivot <= hi && opts.pivot >= lo) {
@@ -295,7 +313,7 @@
         ctx.font = "600 11px Inter, system-ui, sans-serif";
         const w = ctx.measureText(t).width + 12;
         pill(ctx, padL + plotW - w - 6, y - 18, w, 16, 4, col.pivot);
-        ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(t, padL + plotW - w, y - 10);
+        ctx.fillStyle = col.onTag; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(t, padL + plotW - w, y - 10);
       }
     }
     // last close line
@@ -319,16 +337,16 @@
 
     // ---- right axis: ticks, then tags (MAs, pivot, last close, crosshair price)
     ctx.font = (big ? "11px" : "10px") + " Inter, system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillStyle = col.text;
-    for (const t of yt) { const y = ty(t); if (y > padT - 2 && y < padT + priceH + 2) ctx.fillText(t >= 1000 ? t.toFixed(0) : t.toFixed(t < 10 ? 2 : 1), padL + plotW + 6, y); }
-    const tags = [];
+    const tags = [], tagP = (v) => (big ? fmtP(v) : v >= 10000 ? v.toFixed(0) : v >= 1000 ? v.toFixed(1) : v.toFixed(2));
     if (big) lines.forEach((ln, k) => { const v = ln.v[i1]; if (v !== null && v <= hi && v >= lo) tags.push({ y: ty(v), t: maName(ln.name), c: col.ma[k % col.ma.length] }); });
-    if (opts.pivot && opts.pivot <= hi && opts.pivot >= lo) tags.push({ y: ty(opts.pivot), t: fmtP(opts.pivot), c: col.pivot, pri: 1 });
-    if (lc <= hi && lc >= lo) tags.push({ y: ty(lc), t: fmtP(lc), c: N > 1 && lc < d.c[N - 2] ? col.down : col.up, pri: 2 });
+    if (opts.pivot && opts.pivot <= hi && opts.pivot >= lo) tags.push({ y: ty(opts.pivot), t: tagP(opts.pivot), c: col.pivot, pri: 1 });
+    if (lc <= hi && lc >= lo) tags.push({ y: ty(lc), t: tagP(lc), c: N > 1 && lc < d.c[N - 2] ? col.down : col.up, pri: 2 });
     tags.sort((a, b) => a.y - b.y);
     for (let k = 1; k < tags.length; k++) if (tags[k].y - tags[k - 1].y < 16) tags[k].y = tags[k - 1].y + 16;   // no overlaps
+    for (const t of yt) { const y = ty(t); if (y > padT - 2 && y < padT + priceH + 2 && !tags.some((g) => Math.abs(g.y - y) < 14)) ctx.fillText(t >= 1000 ? t.toFixed(0) : t.toFixed(t < 10 ? 2 : 1), padL + plotW + 6, y); }
     for (const g of tags) {
       pill(ctx, padL + plotW + 2, g.y - 8, padR - 4, 16, 3, g.c);
-      ctx.fillStyle = "#fff"; ctx.font = "600 10.5px Inter, system-ui, sans-serif"; ctx.fillText(g.t, padL + plotW + 6, g.y);
+      ctx.fillStyle = col.onTag; ctx.font = "600 10.5px Inter, system-ui, sans-serif"; ctx.fillText(g.t, padL + plotW + 6, g.y);
     }
     if (hv && hv.y >= padT && hv.y <= padT + priceH) {
       pill(ctx, padL + plotW + 2, hv.y - 8, padR - 4, 16, 3, col.ink);
@@ -343,7 +361,7 @@
       if (x > padL + 14 && x < padL + plotW - 14) ctx.fillText(mm === 1 ? dt.slice(0, 4) : MONTHS[mm - 1], x, vTop + volH + 4);
     });
     if (hv && inView(hv.i) && d.dates[hv.i]) {
-      const t = d.dates[hv.i];
+      const t = niceDate(d.dates[hv.i]);
       ctx.font = "600 10.5px Inter, system-ui, sans-serif";
       const w = ctx.measureText(t).width + 12, x = Math.max(padL, Math.min(padL + plotW - w, tx(hv.i) - w / 2));
       pill(ctx, x, vTop + volH + 2, w, 15, 3, col.ink);
@@ -367,7 +385,7 @@
         if (x + w > padL + plotW && x > padL + 4) { if (row) return; row = 1; y += 15; x = padL + 4; }
         ctx.fillStyle = c; ctx.fillText(t, x, y); x += w + 9;
       };
-      if (dt) seg(DAYS[dt.getDay()] + " " + d.dates[i], col.ink, true);
+      if (dt) seg(DAYS[dt.getDay()] + ", " + niceDate(d.dates[i]), col.ink, true);
       seg("O " + fmtP(d.o[i]), dcol); seg("H " + fmtP(d.h[i]), dcol); seg("L " + fmtP(d.l[i]), dcol); seg("C " + fmtP(d.c[i]), dcol, true);
       seg((ch >= 0 ? "+" : "") + ch.toFixed(2) + "%", dcol, true);
       seg("Vol " + fmtNum(d.v[i]), col.text);
@@ -505,7 +523,8 @@
     // x labels
     ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = css("--muted", "#777");
     const step = Math.max(1, Math.floor(n / 6));
-    for (let i = 0; i < n; i += step) ctx.fillText(String(xs[i]).slice(0, 7), Math.min(Math.max(tx(i), 20), padL + pw - 20), H - padB + 3);
+    const monYear = (x) => { const m = /^(\d{4})-(\d\d)/.exec(String(x)); return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1] + " " + m[1] : String(x).slice(0, 7); };
+    for (let i = 0; i < n; i += step) ctx.fillText(monYear(xs[i]), Math.min(Math.max(tx(i), 24), padL + pw - 24), H - padB + 3);
     for (const s of series) {
       ctx.strokeStyle = s.color; ctx.lineWidth = s.width || 1.5; ctx.beginPath();
       let st = false;
