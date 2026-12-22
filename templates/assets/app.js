@@ -975,6 +975,7 @@
     // "sma10", "sma20", "sma50", "sma150", "sma200",   // simple MAs: taken off the stock chart on request (uncomment to bring back)
   ];
   async function stockPage(sym) {
+    const rt = routeSeq;
     const r = S.bySym[sym];
     if (!r) {
       app().innerHTML = `<h1>${esc(sym)}</h1><p class="muted">Not in today's universe (too illiquid, too new, or not an NSE EQ/BE stock).
@@ -982,6 +983,7 @@
       return;
     }
     if (!S.market) { try { S.market = await getJSON("data/market.json"); } catch (e) { S.market = {}; } }
+    if (rt !== routeSeq) return;          // the user moved on while this loaded: never draw over the page they're on now
     const rule = playedRule();
     const scr = allScreens();
     const SM = r.SM;
@@ -1062,6 +1064,7 @@
 
     // chart
     const D = await chartOf(sym);
+    if (rt !== routeSeq) return;
     const cvRef = { cv: $("#big") };
     const opts = { bars: 252, lines: ((l) => (l.length ? l : ["ema9", "ema21"]))(store.get("biglines", ["ema9", "ema21"]).filter((m) => BIG_MAS.includes(m))), showCons: true, showBases: true };
     const pivotNow = r.f.length ? r.f.reduce((a, f) => (f.M.level >= a.M.level ? f : a)).M.pivot : null;
@@ -1113,6 +1116,7 @@
       opts.showBases = $("#bss").checked; opts.showCons = k === "D" && $("#cons").checked;
       opts.pivot = pivotNow; opts.mark = null; opts.end = null; opts.hover = null;
       opts.rs = $("#rsl").checked ? await rsLine(d) : null;
+      if (rt !== routeSeq) return;
       if (k !== "D") {                       // weekly / monthly open with the whole history on screen
         range = "Max";
       } else {
@@ -1128,6 +1132,7 @@
     $$("#rng button").forEach((x) => x.classList.toggle("on", x.dataset.r === range));
     if (store.get("bigrs", false)) $("#rsl").checked = true;
     await setTf(tfm);
+    if (rt !== routeSeq) return;
     $$("#rng button").forEach((b) => (b.onclick = () => {
       range = b.dataset.r; opts.bars = span(range); opts.end = null; store.set("bigrange", range);
       $$("#rng button").forEach((x) => x.classList.toggle("on", x === b)); draw();
@@ -1139,7 +1144,7 @@
     $("#bss").onchange = (e) => { opts.showBases = e.target.checked; draw(); };
     $("#cons").onchange = (e) => { opts.showCons = e.target.checked && tfm === "D"; draw(); };
     $("#logs").onchange = (e) => { opts.log = e.target.checked; draw(); };
-    $("#rsl").onchange = async (e) => { opts.rs = e.target.checked ? await rsLine(d) : null; store.set("bigrs", e.target.checked); draw(); };
+    $("#rsl").onchange = async (e) => { opts.rs = e.target.checked ? await rsLine(d) : null; store.set("bigrs", e.target.checked); if (rt === routeSeq) draw(); };
     $$("#mas button").forEach((b) => (b.onclick = () => {
       b.classList.toggle("on"); opts.lines = $$("#mas button.on").map((x) => x.dataset.m); store.set("biglines", opts.lines); draw();
     }));
@@ -1371,7 +1376,9 @@
   }
   // ------------------------------------------------------------------ MARKET
   async function marketPage(tab, q) {
+    const rt = routeSeq;
     if (!S.market) S.market = await getJSON("data/market.json");
+    if (rt !== routeSeq) return;          // the user moved on while this loaded: never draw over the page they're on now
     const tabs = [["breadth", "Breadth"], ["rotation", "Rotation"], ["strength", "Strength map"], ["indices", "Indices"], ["compare", "Compare"]];
     tab = tab || "breadth";
     app().innerHTML = `<h1>Market</h1><div class="tabs">${tabs.map(([k, t]) => `<a class="tab ${k === tab ? "on" : ""}" href="#/market/${k}">${t}</a>`).join("")}</div><div id="mk"></div>`;
@@ -1385,6 +1392,7 @@
 
   async function breadthTab(el) {
     if (!S.breadth) S.breadth = await getJSON("data/breadth.json");
+    if (!el.isConnected) return;
     const B = S.breadth;
     const tf = store.get("btf", 252);
     const N = B.dates.length;
@@ -1499,6 +1507,7 @@
       const tk = a.dataset.tk;
       const name = tk.replace("^", "IDX_").replace(/\./g, "_").replace(/&/g, "and");
       const d = await chartOf(name);
+      if (!el.isConnected) return;
       $("#ix-chart").innerHTML = `<h2>${esc(a.textContent)}</h2><div class="card bigchart"><div class="chart-tip" id="ictip"></div><canvas id="ixc"></canvas></div>`;
       const opts = { bars: 252, lines: ["sma50", "sma200"] };
       BChart.draw($("#ixc"), d, opts); BChart.attachHover($("#ixc"), d, opts, $("#ictip"));
@@ -1526,6 +1535,7 @@
         series.push({ name: s, v, color: colors[i % colors.length] });
       } catch (e) { /* unknown symbol */ }
     }
+    if (!el.isConnected) return;
     const L = xs ? xs.length : 0;
     series.forEach((s) => { while (s.v.length < L) s.v.unshift(null); });
     if (xs) BChart.lines($("#cmp"), xs, series, { zero: 0, fmt: (t) => t + "%" });
@@ -1601,6 +1611,7 @@
 
   // ------------------------------------------------------------------ BACKTEST
   async function backtestPage(q) {
+    const rt = routeSeq;
     const presets = Object.entries(S.R.screens);
     const slug = q.get("s") || presets[0][1].slug;
     const entry = presets.find(([, v]) => v.slug === slug) || presets[0];
@@ -1609,9 +1620,11 @@
     try {
       if (!Fd) { Fd = await getJSON(`data/backtest/${slug}.json`); S.bt[slug] = Fd; }
     } catch (e) {
+      if (rt !== routeSeq) return;
       $("#bt").outerHTML = `<p class="muted">The backtest files are built by the monthly run (<code>python -m scanner.run --backtest yes</code>). Not available yet.</p>`;
       return;
     }
+    if (rt !== routeSeq) return;
     const D = Fd.defaults;
     const saved = store.get("bt_opts", {});
     const o = { ...D, chase_pct: null, be_pct: null, target_pct: null, hold_sessions: null, squat_exit: false, from: Fd.dates[Fd.dates_from], to: "", ...saved };
@@ -1677,6 +1690,7 @@
         rows.push({ name, slug: v.slug, mult: r.multiple, cagr: r.cagr, dd: r.maxdd, trades: r.trades, win: r.win, gain: r.avgGain, loss: r.avgLoss,
           pf: r.pf, exp: r.stats.expectancy });
       }
+      if (!out.isConnected) return;
       out.innerHTML = `<h2>All screens, same settings</h2><div id="cmp"></div><p class="muted tiny">Click a screen to open its full backtest. Run backtest shows the current screen again.</p>`;
       sortableTable($("#cmp"), [["name", "Screen"], ["mult", "Multiple"], ["cagr", "CAGR"], ["dd", "Max DD"], ["trades", "Trades"], ["win", "Won"], ["gain", "Avg gain"], ["loss", "Avg loss"], ["pf", "Profit factor"], ["exp", "Per trade"]], rows,
         (k, v, r) => (k === "name" ? `<a href="#/backtest?s=${r.slug}">${esc(v)}</a>` : k === "mult" ? n2(v, 2) + "×" : k === "trades" ? v.toLocaleString() : k === "win" ? n2(v, 0) + "%" : k === "pf" ? (v ? n2(v, 2) : "—") : `<span class="${cls(v)}">${pct(v)}</span>`));
@@ -1802,9 +1816,11 @@
   }
 
   async function homePage(q) {
-    if (!S.market) S.market = await getJSON("data/market.json");
-    if (!S.breadth) S.breadth = await getJSON("data/breadth.json");
-    if (!S.tf) { try { S.tf = await getJSON("data/tf_breakouts.json"); } catch (e) { S.tf = { W: [], M: [] }; } }
+    const rt = routeSeq;
+    const [mk, br, tfb] = await Promise.all([S.market || getJSON("data/market.json"), S.breadth || getJSON("data/breadth.json"),
+      S.tf || getJSON("data/tf_breakouts.json").catch(() => ({ W: [], M: [] }))]);
+    if (rt !== routeSeq) return;          // the user moved on while this loaded: never draw over the page they're on now
+    S.market = mk; S.breadth = br; S.tf = tfb;
     const M = S.market, B = S.breadth, asof = S.R.asof, cal = S.R.cal, TF = S.tf;
     const tfToday = (k) => (TF[k] || []).filter((x) => x.today && S.bySym[x.s]);
     const ser = (k) => B.series[k] || [];
@@ -1833,7 +1849,7 @@
       <div class="h-idx">${HOME_IDX.map(([tk, nm]) => { const x = idxRows[tk]; return `<div class="card h-ic" data-tk="${esc(tk)}">
           <div class="row" style="justify-content:space-between"><b>${esc(nm)}</b><span class="muted tiny">${tk === "^BSESN" ? "BSE" : "NSE"}</span></div>
           <div class="row" style="justify-content:space-between;align-items:baseline"><span class="h-px">${x ? fmt2(x.c) : "—"}</span><span class="${cls(x && x.r1d)}">${x ? pct(x.r1d, 2) : ""}</span></div>
-          <div class="muted tiny h-ohlc"></div>
+          <div class="muted tiny h-ohlc">&nbsp;</div>
           <canvas></canvas>
           <div class="muted tiny">${x && x.rs !== null && tk !== "^INDIAVIX" ? "RS " + x.rs + " · " : ""}${x ? "1W " + pct(x.r1w) + " · 1M " + pct(x.r1m) : "not in today's data"}</div></div>`; }).join("")}</div>
 
@@ -2001,6 +2017,7 @@
 
     // filings that matter
     const ann = await annData();
+    if (rt !== routeSeq) return;
     const lastClose = asof + "T15:30";
     const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
     const incl = store.get("home_fall", false), onlyWl = store.get("home_fw", false);
