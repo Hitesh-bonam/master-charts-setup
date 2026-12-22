@@ -685,6 +685,9 @@
 "shares": 22501200,
 "ts": "2026-12-12"
 },
+"ADD": {
+"tried": "2026-12-22"
+},
 "ADDICTIVE": {
 "tried": "2026-12-12"
 },
@@ -6894,6 +6897,9 @@
 "sector": "Consumer Cyclical",
 "shares": 100058670,
 "ts": "2026-12-12"
+},
+"DASRA": {
+"tried": "2026-12-22"
 },
 "DATAMATICS": {
 "industry": "Information Technology Services",
