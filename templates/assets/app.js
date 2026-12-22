@@ -2560,7 +2560,7 @@
   let resizeT = null;
   window.addEventListener("resize", () => {
     clearTimeout(resizeT);
-    resizeT = setTimeout(() => $$("canvas[data-chart]").forEach((c) => { if (c._d) BChart.draw(c, c._d, c._o); }), 150);
+    resizeT = setTimeout(() => $$("canvas").forEach((c) => c._re && c._re()), 150);     // every chart, or it stays stretched
   });
 
   async function start() {

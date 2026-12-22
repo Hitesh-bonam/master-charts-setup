@@ -82,6 +82,7 @@
    */
   function draw(canvas, d, opts) {
     opts = opts || {};
+    canvas._re = () => draw(canvas, d, opts);     // app.js calls this when the window changes size
     const dpr = window.devicePixelRatio || 1;
     const W = canvas.clientWidth, H = canvas.clientHeight;
     if (!W || !H) return;
@@ -466,6 +467,7 @@
   /** simple line chart for breadth / equity curves: series = [{name, v[], color, axis}] */
   function lines(canvas, xs, series, opts) {
     opts = opts || {};
+    canvas._re = () => lines(canvas, xs, series, opts);
     const dpr = window.devicePixelRatio || 1;
     const W = canvas.clientWidth, H = canvas.clientHeight;
     if (!W || !H) return;
@@ -534,6 +536,7 @@
   /** scatter: pts=[{x,y,label,color,r,href}] */
   function scatter(canvas, pts, opts) {
     opts = opts || {};
+    canvas._re = () => { if (canvas.clientWidth) scatter(canvas, pts, opts); };
     const dpr = window.devicePixelRatio || 1;
     const W = canvas.clientWidth, H = canvas.clientHeight;
     canvas.width = W * dpr; canvas.height = H * dpr;
