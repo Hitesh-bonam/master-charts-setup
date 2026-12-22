@@ -187,3 +187,33 @@ def test_scale_audit_finds_the_error_not_the_ex_date():
     f = scale_audit.find(_stock("X", ours), [_stock("X", true)])
     assert list(f) == [f"X|{pd.bdate_range('2026-01-01', periods=30)[12]:%Y-%m-%d}"] and f[next(iter(f))][1] == 0.5
     assert scale_audit.find(_stock("X", [150.0] * 30), [_stock("X", true)]) == {}
+
+
+def test_weekend_session_takes_the_exchange_bar(monkeypatch):
+    """Yahoo's wrong close on a weekend session: the bar is corrected, a history joined on at it moves with it,
+    and a stock whose base price changed the next day is left alone."""
+    import numpy as np
+    import pandas as pd
+    from scanner import data as d
+    days = pd.to_datetime(["2026-11-05", "2026-11-06", "2026-11-08", "2026-11-09", "2026-11-10"])
+    true = np.array([100.0, 102.0, 105.0, 104.0, 106.0])
+    got = {"GOOD": true, "BAR": true * [1, 1, 1.05, 1, 1], "JOINED": true * [1.05, 1.05, 1.05, 1, 1],
+           "SPLIT2": true / 2 * [1, 1, 1.05, 1, 1], "BASE": true}
+    df = pd.concat([pd.DataFrame({"date": days, "symbol": s, "open": c, "high": c, "low": c, "close": c, "volume": 1000.0})
+                    for s, c in got.items()], ignore_index=True)
+
+    def file(day):
+        i = list(days).index(pd.Timestamp(day))
+        b = pd.DataFrame({"symbol": list(got), "open": true[i], "high": true[i], "low": true[i], "close": true[i],
+                          "volume": 1000.0, "prev": true[i - 1]})
+        if i == 3:
+            b.loc[b["symbol"] == "BASE", "prev"] = true[2] * 0.85
+        return b
+    monkeypatch.setattr(d, "bhavcopy_any", file)
+    out = d.official_special_sessions(df, since="2026-11-01").pivot(index="date", columns="symbol", values="close")
+    for s in ("GOOD", "BAR", "JOINED", "BASE"):
+        assert np.allclose(out[s], true), s
+    assert np.allclose(out["SPLIT2"], true / 2)
+    monkeypatch.setattr(d, "bhavcopy_any", lambda day: None)       # exchange not reachable: nothing changes
+    same = d.official_special_sessions(df, since="2026-11-01").pivot(index="date", columns="symbol", values="close")
+    assert np.allclose(same["JOINED"], got["JOINED"])

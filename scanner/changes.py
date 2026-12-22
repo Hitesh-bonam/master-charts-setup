@@ -57,6 +57,7 @@ RULES_FILE = HISTORY_DIR / "rules.txt"
 def rules_id(cfg: dict) -> str:
     """Short id of everything that decides which stock sits in which stage."""
     import hashlib
+    import inspect
 
     from . import bases, data, stages
     h = hashlib.sha256()
@@ -65,6 +66,8 @@ def rules_id(cfg: dict) -> str:
     for p in (Path(bases.__file__), Path(stages.__file__), data.SCALE_FIXES):
         if p.exists():
             h.update(p.read_bytes().replace(b"\r\n", b"\n"))
+    for f in (data.true_scale, data.official_special_sessions):      # the price repairs move stocks between lists too
+        h.update(inspect.getsource(f).encode())
     return h.hexdigest()[:16]
 
 

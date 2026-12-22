@@ -385,6 +385,65 @@ def repair_splits(df: pd.DataFrame, jump_down: float = 0.4, jump_up: float = 0.9
 SCALE_FIXES = Path(__file__).with_name("scale_fixes.json")      # found by scanner/scale_audit.py
 
 
+def official_special_sessions(df: pd.DataFrame, since: str = "2023-11-01") -> pd.DataFrame:
+    """Weekend sessions carry the exchange's own bar, also where Yahoo has one (for many small stocks its bar of
+    such a day is not the official price). The cache is not touched.
+
+    The scale of the day comes from the session after it, so a later split stays adjusted. A history that
+    fill_listing_gaps() joined on at Yahoo's wrong close of that day is off by the same factor: it is moved too,
+    but only when it is off by exactly that factor."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    cal = pd.DatetimeIndex(sorted(df["date"].unique()))
+    days = [pd.Timestamp(d) for d in _special_state()["dates"] if pd.Timestamp(d) >= pd.Timestamp(since)]
+    days = [d for d in days if d in cal and cal[0] < d < cal[-1]]
+    if not days:
+        return df
+    pos = {d: cal.get_loc(d) for d in days}
+    want = [(d, cal[pos[d] - 1], cal[pos[d] + 1]) for d in days]
+    with ThreadPoolExecutor(4) as ex:
+        files = list(ex.map(bhavcopy_any, [x for d, _, nx in want for x in (d, nx)]))
+    df = df.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
+    for k in ("open", "high", "low", "close", "volume"):
+        df[k] = df[k].astype("float64")
+    num = lambda b, k: pd.to_numeric(b.drop_duplicates("symbol").set_index("symbol")[k], errors="coerce").astype("float64")
+    n_bar = n_hist = 0
+    for j in range(len(want) - 1, -1, -1):                       # newest first: each step stands on a correct later side
+        d, before, after = want[j]
+        b, nx = files[2 * j], files[2 * j + 1]
+        if b is None or nx is None or not len(b) or not len(nx):
+            log.warning("weekend session %s: the exchange's file was not read, its bars stay as they are", d.date())
+            continue
+        at = {x: df.index[df["date"] == x] for x in (d, before, after)}
+        ix = pd.DataFrame({k: pd.Series(at[x], index=df.loc[at[x], "symbol"]) for k, x in (("i", d), ("p", before), ("n", after))})
+        ix = ix.dropna(subset=["i", "n"])
+        ix = ix[~ix.index.str.startswith("^")]
+        k = df["close"].reindex(ix["n"]).to_numpy() / num(nx, "close").reindex(ix.index).to_numpy()
+        k = np.where(np.abs(k - 1) < 0.004, 1.0, k)              # later splits
+        r = num(nx, "prev").reindex(ix.index).to_numpy() / num(b, "close").reindex(ix.index).to_numpy()
+        k = np.where(np.abs(r - 1) < 0.004, k, np.nan)           # base price changed on the next session: leave the stock alone
+        off = num(b, "close").reindex(ix.index).to_numpy() * k
+        ours = df["close"].reindex(ix["i"]).to_numpy()
+        prev = num(b, "prev").reindex(ix.index).to_numpy() * k
+        pc = df["close"].reindex(ix["p"]).to_numpy()
+        wrong = np.isfinite(off) & (off > 0) & (np.abs(ours / off - 1) > 0.001)
+        for c in ("open", "high", "low", "close"):
+            v = num(b, c).reindex(ix.index).to_numpy() * k
+            df.loc[ix["i"][wrong].astype(int), c] = v[wrong].round(4)
+        df.loc[ix["i"][wrong].astype(int), "volume"] = (num(b, "volume").reindex(ix.index).to_numpy() / k)[wrong].round()
+        n_bar += int(wrong.sum())
+        g = off / ours
+        moved = wrong & np.isfinite(pc) & (np.abs(g - 1) > 0.004) & (np.abs(prev / pc / g - 1) < 0.003)
+        for s, i, f in zip(ix.index[moved], ix["i"][moved].astype(int), g[moved]):
+            lo = df["symbol"].searchsorted(s)
+            for c in ("open", "high", "low", "close"):
+                df.loc[lo:i - 1, c] *= f
+            df.loc[lo:i - 1, "volume"] /= f
+            n_hist += 1
+    log.info("weekend sessions: %d bars set to the exchange's prices, %d older histories moved with them", n_bar, n_hist)
+    return df
+
+
 def true_scale(df: pd.DataFrame, reset_gap: float = 0.21, max_gap_days: int = 30) -> tuple[pd.DataFrame, dict]:
     """(bars on one scale per stock, {symbol: [(day, factor)]}). The cache is not touched.
 
@@ -503,7 +562,7 @@ def fill_listing_gaps(df: pd.DataFrame, eq: pd.DataFrame, since: str = "2016-01-
                 continue
             ours = float(df.loc[(df["symbol"] == sym) & (df["date"] == f), "close"].iloc[0])
             k_ = ours / float(rows.loc[rows["date"] == f, "close"].iloc[0])
-            k_ = 1.0 if abs(k_ - 1) < 0.004 else k_
+            k_ = 1.0 if abs(k_ - 1) < 0.015 else k_              # a slightly different close is not a split
             rows = rows[rows["date"] < f]
             for c_ in ("open", "high", "low", "close"):
                 rows[c_] = (rows[c_] * k_).round(4)

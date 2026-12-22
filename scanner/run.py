@@ -361,6 +361,7 @@ def main(argv=None):
             log.info("BSE-only stocks added: %d", len(extra))
     if cfg["data"].get("one_scale", True):
         stocks, rescaled = data_mod.true_scale(stocks)
+        stocks = data_mod.official_special_sessions(stocks)      # after true_scale: it needs both sides on one scale
         ath = data_mod.scale_ath(ath, rescaled)
     prices = data_mod.panels(stocks)
     shares = uni_mod.share_counts(meta)

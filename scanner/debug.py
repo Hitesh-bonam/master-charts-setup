@@ -36,6 +36,7 @@ def load_panel(cfg: dict, symbols_needed: list[str] | None = None) -> Panel:
     stocks = df[~df["symbol"].str.startswith("^")]
     stocks, cache, nse_first = bse_mod.attach(stocks, df.loc[df["symbol"] == "^NSEI", "date"], cfg)
     stocks, rescaled = data_mod.true_scale(stocks)
+    stocks = data_mod.official_special_sessions(stocks)      # after true_scale: it needs both sides on one scale
     prices = data_mod.panels(stocks)
     meta = load_meta()
     shares = share_counts(meta)
