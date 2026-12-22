@@ -656,3 +656,5 @@ table.t tbody tr:hover td { background: var(--hover); }
 .top.nav-wrap .nav { order: 3; flex: 1 1 100%; width: 100%; }
 .top.nav-wrap .search { margin-left: auto; }
 @media (max-width: 1440px) { .search input { width: 200px; } }
+/* stock page, "On each screen": long status lines wrap instead of making the page wider than the screen */
+@media (max-width: 1100px) { .st-line, .st-when { white-space: normal; } .st-when { min-width: 0; overflow-wrap: anywhere; } }

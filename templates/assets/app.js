@@ -301,11 +301,17 @@
     el.innerHTML = t;
   }
 
+  const nextWeekday = (day) => { const x = new Date(day + "T00:00:00Z"); do x.setUTCDate(x.getUTCDate() + 1); while (x.getUTCDay() % 6 === 0); return x.toISOString().slice(0, 10); };
   async function chartOf(sym) {
     if (S.charts[sym]) return S.charts[sym];
     const isIdx = sym.startsWith("IDX_") || sym.endsWith("_NS");
     const d = await getJSON(`data/charts/${encodeURIComponent(sym)}.json`);
-    if (!d.dates) d.dates = d.c.map((_, i) => S.R.cal[d.g0 - S.R.cal0 + i]);
+    if (!d.dates) {
+      // the site was updated while this page was open: the file has a newer day than our calendar, so load the new build first
+      if (d.g0 - S.R.cal0 + d.c.length > S.R.cal.length) await checkNewBuild(true);
+      d.dates = d.c.map((_, i) => S.R.cal[d.g0 - S.R.cal0 + i]);
+      for (let i = 1; i < d.dates.length; i++) if (!d.dates[i] && d.dates[i - 1]) d.dates[i] = nextWeekday(d.dates[i - 1]);   // new build not reachable yet
+    }
     d.isIdx = isIdx;
     const lq = liveQ(chartLiveKey(sym));
     if (lq && d.dates[d.dates.length - 1] < S.live.day) {
@@ -2583,9 +2589,16 @@
   }
   // a page left open picks up the evening build by itself: every 10 minutes, and whenever the tab comes back
   let lastBuildCheck = 0;
-  async function checkNewBuild() {
-    if (Date.now() - lastBuildCheck < 60000) return;
+  // force: a chart file is newer than this page, so don't wait for the usual minute between checks
+  let buildCheck = null, lastForced = 0;
+  function checkNewBuild(force) {
+    if (buildCheck) return buildCheck;
+    if (force ? Date.now() - lastForced < 15000 : Date.now() - lastBuildCheck < 60000) return Promise.resolve();
+    if (force) lastForced = Date.now();
     lastBuildCheck = Date.now();
+    return (buildCheck = loadNewBuild().finally(() => { buildCheck = null; }));
+  }
+  async function loadNewBuild() {
     try {
       const r = await fetch("data/results.json?t=" + Date.now(), { cache: "no-store" });
       if (!r.ok) return;
