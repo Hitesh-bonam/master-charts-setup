@@ -1,0 +1,35 @@
+name: Market clock
+
+# Stays awake on market days and starts Live prices, Price alerts, Announcements and the Daily scan on time,
+# because GitHub's own scheduler skips most of this repository's scheduled runs. See scanner/clock.py.
+# Any one of these triggers is enough; extra ones wait, find nothing to do, and end.
+on:
+  schedule:
+    - cron: "7,37 19-23 * * 0-4"     # 00:37 to 05:07 IST, Monday to Friday
+    - cron: "7,37 0-13 * * 1-5"      # 05:37 to 19:07 IST
+  workflow_run:
+    workflows: ["Announcements", "Daily scan", "Live prices", "Price alerts (Telegram)"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write      # start the other workflows
+
+jobs:
+  clock:
+    # runs the clock itself started must not start another clock
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    concurrency:
+      group: market-clock
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep time
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PYTHONUNBUFFERED: "1"
+        run: python3 -m scanner.clock

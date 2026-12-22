@@ -54,6 +54,8 @@ jobs:
           owner="${GITHUB_REPOSITORY%%/*}"; repo="${GITHUB_REPOSITORY#*/}"
           asof=$(curl -fsSL --max-time 20 "https://${owner,,}.github.io/${repo}/data/results.json?t=$(date +%s)" | python3 -c "import sys,json; print(json.load(sys.stdin).get('asof',''))" || echo "")
           echo "site has $asof, today is $today"
+          # published from Yahoo's provisional prices? then try again until NSE's official file is in
+          if curl -fsSL --max-time 20 -o /dev/null "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/data/history/${today}.provisional"; then echo "still provisional"; asof=provisional; fi
           if [ "$asof" = "$today" ]; then echo "go=false" >> "$GITHUB_OUTPUT"; else echo "go=true" >> "$GITHUB_OUTPUT"; fi
 
   scan:
