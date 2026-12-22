@@ -176,3 +176,26 @@ def test_equal_close_moves_the_start():
     closes = up + [100.0, 97, 96, 98, 97, 96, 95, 96, 97, 96, 95, 96, 97]
     w, c = _walk(closes, [x + 0.5 for x in closes])
     assert [s for s, p in w.stack if abs(p - 100) < 1e-9] == [60], "the pivot is the LAST highest close"
+
+
+def test_history_floors_and_share_counts():
+    from scanner.bases import screen_pass
+    from scanner.universe import share_counts
+    cfg = {"universe": {"min_history_days": 252}, "ma_rules_need_full_days": True}
+    m = {"liquid": 1, "vs50": 5.0, "rs": 90}
+    normal, ipo = {"rules": {"rs": [70, 99]}}, {"ignore_history_floor": True, "rules": {"vs50": [0, None]}}
+    assert not screen_pass({**m, "listedSess": 251}, normal, cfg) and screen_pass({**m, "listedSess": 252}, normal, cfg)
+    assert not screen_pass({**m, "listedSess": 49}, ipo, cfg) and screen_pass({**m, "listedSess": 50}, ipo, cfg)
+    s = share_counts({"A": {"shares": 5}, "B": {"nse_shares": 7}, "C": {"shares": 5, "nse_shares": 6}, "D": {}, "E": None})
+    assert s["A"] == 5 and s["B"] == 7 and s["C"] == 6 and s.isna().sum() == 2
+
+
+def test_the_page_gets_every_rule_switch():
+    """The page judges the screens again in the browser: each switch it reads must be written by the daily run."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "templates/assets/app.js").read_text(encoding="utf-8")
+    run = (root / "scanner/run.py").read_text(encoding="utf-8")
+    for key in ("ma_full_days", "round_shown", "universe", "stages", "screens"):
+        assert re.search(rf"S\.R\.{key}\b", js) and f'"{key}":' in run, key

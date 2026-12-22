@@ -23,7 +23,7 @@ from .config import ATH_FILE, ROOT, load_config, setup_logging
 from .indicators import Panel
 from .scan import StockMeasures, analyze_symbol, build_row
 from .stages import earlier_best, played_offset, played_why, stock_stages, unpack
-from .universe import load_meta
+from .universe import load_meta, share_counts
 
 log = logging.getLogger("scanner.debug")
 
@@ -35,10 +35,11 @@ def load_panel(cfg: dict, symbols_needed: list[str] | None = None) -> Panel:
     from . import bse as bse_mod
     stocks = df[~df["symbol"].str.startswith("^")]
     stocks, cache, nse_first = bse_mod.attach(stocks, df.loc[df["symbol"] == "^NSEI", "date"], cfg)
+    stocks, rescaled = data_mod.true_scale(stocks)
     prices = data_mod.panels(stocks)
     meta = load_meta()
-    shares = pd.Series({s: (m or {}).get("shares") for s, m in meta.items()}, dtype="float64")
-    ath = json.loads(ATH_FILE.read_text()) if ATH_FILE.exists() else {}
+    shares = share_counts(meta)
+    ath = data_mod.scale_ath(json.loads(ATH_FILE.read_text()) if ATH_FILE.exists() else {}, rescaled)
     bv = bse_mod.value_panel(cache, prices["close"].index, prices["close"].columns)
     return Panel(prices, cfg, shares=shares, ath_before=ath, bse_value=bv, nse_first=nse_first)
 

@@ -158,6 +158,9 @@ class Engine:
         self.hl_atr = float(bcfg.get("higher_low_atr_mult", 0.0))
         self.hl_atr_n = int(bcfg.get("higher_low_atr_sessions", 14))
         self.hl_atr_max = float(bcfg.get("higher_low_atr_max_pct", 100.0))
+        # a shakeout is short: this many closes in a row under the outer base's low end the inner base (0 = off)
+        self.hl_run = int(bcfg.get("higher_low_max_closes_under", 0))
+        self.hl_run_pct = 1 - float(bcfg.get("higher_low_under_pct", 0.0)) / 100
         self.zz = float(bcfg.get("zigzag_pct", 4))
         self.zz_atr = float(bcfg.get("zigzag_atr_mult", 2.0))
         self.fp_n = int(bcfg.get("failed_poke_sessions", 10))
@@ -277,7 +280,19 @@ class Engine:
                 return True
             if self.hl_dynamic:                # measure against the base that is below it now
                 return dyn_valid(e)[k]
-            return rq.q(max(s + 1, 0), e) > st_pl[k] * hl_tol(s)
+            low = rq.q(max(s + 1, 0), e)
+            if low <= st_pl[k] * hl_tol(s):
+                return False
+            line = st_pl[k] * self.hl_run_pct
+            return not (self.hl_run and low < line and stays_under(max(s + 1, 0), e, line))
+
+        def stays_under(a: int, e: int, line: float) -> bool:
+            run = 0
+            for x in c[a:e + 1]:
+                run = run + 1 if x < line else 0
+                if run >= self.hl_run:
+                    return True
+            return False
 
         def hl_tol(s: int) -> float:
             if self.hl_atr <= 0:
@@ -637,6 +652,7 @@ LABEL_ABBR = {"VCP": "VCP", "Blue sky": "Sky", "Multi-year breakouts": "MYB", "I
 SHOWN_DP = {"coil": 2, "dry": 2, "ud": 2, "baseDepth": 2, "rs": 0, "baseWk": 1, "fromHigh": 2, "aboveLow": 2,
             "vs50": 2, "vs200": 2, "vs150": 2, "ext": 2}
 RULE_ROUNDING = {"on": False}
+MA_DAYS = {"vs50": 50, "vs150": 150, "vs200": 200}
 
 
 def passes(m: dict, rules: dict) -> bool:
@@ -660,6 +676,10 @@ def screen_pass(m: dict, scfg: dict, cfg: dict) -> bool:
         return False
     if not scfg.get("ignore_history_floor") and (m.get("listedSess") or 0) < cfg["universe"]["min_history_days"]:
         return False
+    # a rule on a moving average needs that many days of trading: no 50-day average before day 50
+    if cfg.get("ma_rules_need_full_days"):
+        if any(k in scfg["rules"] and (m.get("listedSess") or 0) < d for k, d in MA_DAYS.items()):
+            return False
     return passes(m, scfg["rules"])
 
 
@@ -699,10 +719,13 @@ def analyze(arr: dict, cfg: dict, stock_at, pre_ath=None, window: int | None = N
     window = window or int(cfg["bases"].get("history_sessions", 520))
     w0 = max(0, n - window)
 
-    # base count resets on the last close under the 200-day SMA
+    # which breakouts are counted: those of the last 12 months (as BananaPatterns' base tables), or
+    # those since the last close under the 200-day SMA
     sma200 = arr.get("sma200")
     reset = -10 ** 9
-    if sma200 is not None:
+    if str(cfg["bases"].get("count_reset", "sma200")) == "12m":
+        reset = int(np.searchsorted(eng.dates.values, np.datetime64(eng.dates[-1] - pd.DateOffset(years=1)))) - 1
+    elif sma200 is not None:
         under = (arr["c"] < sma200) & np.isfinite(sma200)
         k = max(1, int(cfg["bases"].get("count_reset_closes", 1)))   # consecutive closes under it needed
         if k > 1:
@@ -725,8 +748,8 @@ def analyze(arr: dict, cfg: dict, stock_at, pre_ath=None, window: int | None = N
         return memo[key]
 
     peak_bo = [x for x in w.breakouts if eng.is_peak(x[0])]
-    # ---- numbering (B1, B2 ...): every base that broke out since the count last reset (a close
-    # under the 200-day SMA), by breakout day, lower pivot first; then the open bases, outer first.
+    # ---- numbering (B1, B2 ...): every counted base that broke out (see `reset` above), by breakout
+    # day, lower pivot first; then the open bases, outer first.
     counted = sorted([x for x in peak_bo if x[2] > reset], key=lambda x: (x[2], x[1]))
     num_of: dict[tuple, int] = {(x[0], x[2]): i for i, x in enumerate(counted, 1)}
     nxt = len(counted) + 1

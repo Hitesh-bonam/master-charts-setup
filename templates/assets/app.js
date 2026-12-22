@@ -348,6 +348,8 @@
     return [first, all[first]];
   }
 
+  const MA_DAYS = { vs50: 50, vs150: 150, vs200: 200 };   // a rule on a moving average needs that many days of trading
+  const shortMA = (mm, sc) => (S.R.ma_full_days ? Object.keys(MA_DAYS).find((k) => sc.rules && sc.rules[k] && (mm.listedSess || 0) < MA_DAYS[k]) : null);
   const SHOWN_DP = { coil: 2, dry: 2, ud: 2, baseDepth: 2, rs: 0, baseWk: 1, fromHigh: 2, aboveLow: 2, vs50: 2, vs200: 2, vs150: 2, ext: 2 };
   function passes(mm, sc) {
     const floors = store.get("floors", null);
@@ -357,6 +359,7 @@
       if (mm.mcap !== null && mm.mcap !== undefined && mm.mcap < floors.mcap) return false;
     } else if (!mm.liquid) return false;
     if (!sc.ignore_history_floor && (mm.listedSess || 0) < S.R.universe.min_history_days) return false;
+    if (shortMA(mm, sc)) return false;
     const roundShown = S.R.round_shown !== false;   // compare rules on the values as shown, like the daily build (scanner/bases.py)
     for (const [k, [lo, hi]] of Object.entries(sc.rules || {})) {
       let x = mm[k];
@@ -377,6 +380,7 @@
       if (mm.mcap !== null && mm.mcap !== undefined && mm.mcap < floors.mcap) out.push(`market cap is under your ₹${floors.mcap} cr floor`);
     } else if (!mm.liquid) out.push("below the liquidity floor (price, turnover or market cap)");
     if (!sc.ignore_history_floor && (mm.listedSess || 0) < S.R.universe.min_history_days) out.push(`listed under ${S.R.universe.min_history_days} sessions`);
+    else if (shortMA(mm, sc)) out.push(`listed under ${MA_DAYS[shortMA(mm, sc)]} sessions, so it has no ${MA_DAYS[shortMA(mm, sc)]}-day average yet`);
     const v = (k, x) => (["rs", "rsMom", "level", "tcount", "tdecr", "tt", "squats", "shakeouts"].includes(k) ? String(Math.round(x)) : n2(x, 2).replace(/\.?0+$/, "")) + (F[k] && F[k][1] === "%" ? "%" : F[k] && F[k][1] === "wk" ? " wk" : "");
     for (const [k, [lo, hi]] of Object.entries(sc.rules || {})) {
       const x = mm[k];
@@ -587,7 +591,7 @@
         <div>
           <div class="row" style="gap:6px">${star(r.s)}<a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a>
             <span class="pill" data-tip="${esc(STAGE_TIP[x.stage])}" style="background:var(--${x.stage});color:var(--on-fill)">${STAGE_NAME[x.stage]}</span>
-            <span class="pill green" data-tip="Pattern types this base matches · base number since the count last reset (a close under the 200-day) · base length">${esc(lab)}</span></div>
+            <span class="pill green" data-tip="Pattern types this base matches · base number: the stock's breakouts of the last 12 months, counted in order · base length">${esc(lab)}</span></div>
           <div class="nm" title="${esc(r.n)}">${esc(r.n)}${r.ind ? " · " + esc(r.ind) : ""}</div>
         </div>
         ${pxHTML(r)}
@@ -1012,7 +1016,7 @@
           <a class="pill" href="https://www.bseindia.com/" target="_blank" rel="noopener">BSE ↗</a>
           <a class="pill" href="#/price-alerts?s=${encodeURIComponent(r.s)}" title="Get told when the price reaches a level">🔔 Price alert${(store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length || "") && " (" + store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length + ")"}</a>
           <button class="pill sp-notes" id="notes-btn">${notes[r.s] ? "Notes ✎" : "Notes"}</button>
-          ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${esc(r.band)}${/^\d/.test(r.band) ? "%" : ""}${r.ser === "BE" ? " · T2T" : ""} band</span>` : ""}</div>
+          ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${/^\d/.test(r.band) ? `${esc(r.band)}%${r.ser === "BE" ? " · T2T" : ""} band` : "No price band"}</span>` : ""}</div>
         <div class="muted">${esc(r.sec || "")}${r.ind ? " · " + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div></div>
         <div class="sp-price">${(() => { const lq = liveQ(r.s); return lq ? `<b style="font-size:22px">${inr(lq[3])}</b> <span class="${cls(lq[5])}">(${pct(lq[5], 2)})</span>
           <div class="tiny"><span class="mk-dot ${marketIsOpen() ? "on" : ""}"></span>${marketIsOpen() ? "Live" : "Last"} · ${esc(S.live.t.slice(11))} IST, delayed · H ${n2(lq[1])} L ${n2(lq[2])}</div>
@@ -1307,7 +1311,7 @@
         el.innerHTML = `<div class="row sp-tabhead"><button class="btn small" id="bc-edit">Edit rows</button><span style="flex:1"></span><span class="muted tiny">Live and forming bases, and breakouts of the last 12 months</span></div><div id="bc-rows"></div>
           ${cols.length ? `<div class="card sp-bc" style="overflow:auto"><table class="t sp-tbl"><thead><tr><th></th>${cols.map((c, i) => `<th class="num sp-col" data-i="${i}">Base ${c.no}</th>`).join("")}</tr></thead><tbody>
           ${chosen.map((k) => `<tr><td>${esc(BC_ROWS[k][0])} ${info("", BC_ROWS[k][1])}</td>${cols.map((c, i) => `<td class="num sp-col" data-i="${i}">${BC_ROWS[k][2](c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-          <p class="muted tiny">Tap a base to mark it on the chart. Each base's label reads like <b>VCP+Sky · B3 · 12w</b>: the screens it passes, its base number (B1 = the first breakout or open base since the stock last closed twice under its 200-day average; B2 the next, and so on) and its length. A label with no screen name, such as <b>B1 · 6w</b>, means that base passes none of the screens' rules — see <b>On each screen</b> below for the reason.</p>` : `<p class="muted">No live or forming bases, and no breakouts in the last 12 months.</p>`}`;
+          <p class="muted tiny">Tap a base to mark it on the chart. Each base's label reads like <b>VCP+Sky · B3 · 12w</b>: the screens it passes, its base number (B1 = the first breakout of the last 12 months, B2 the next, and so on; bases still open come last) and its length. A label with no screen name, such as <b>B1 · 6w</b>, means that base passes none of the screens' rules — see <b>On each screen</b> below for the reason.</p>` : `<p class="muted">No live or forming bases, and no breakouts in the last 12 months.</p>`}`;
         $("#bc-edit").onclick = () => editRows($("#bc-rows"), BC_ROWS, chosen, "bc_rows", (keep) => { tabs.bc(keep); if (keep) $("#bc-edit").click(); });
         const mark = (c) => {
           const bs = D.bases || [];
@@ -2186,7 +2190,7 @@
       <p>Every trading day after the NSE close, a free GitHub Action takes the official NSE end-of-day file for every listed equity (new listings join the day they appear), plus BSE-only stocks, finds the bases each stock has built, decides which screens it fits and at what stage, and publishes this site. While the market is open, prices also refresh every 30 minutes (delayed up to about 20 minutes).</p>
       <h3>What is a base?</h3>
       <p>A base starts on a <b>peak close</b>: a close higher than every close after it. That close is the base's <b>pivot</b> (its lid). The base lasts until a close goes above the pivot: the <b>breakout</b>. Bases nest. A stock pulling back from an all-time high is in a level-1 base (blue sky: nobody above is waiting to sell). A smaller base that forms on its right side, with a higher low, is an inner base (level 2, 3 …) with its own lower pivot.</p>
-      <p>Bases are numbered <b>B1, B2 …</b> in the order they appear; the count starts again after the stock closes twice in a row under its 200-day average. A late-stage base (B5+) fails more often than an early one.</p>
+      <p>Bases are numbered <b>B1, B2 …</b> in the order they appear; counting the breakouts of the last 12 months, then the bases still open. A late-stage base (B5+) fails more often than an early one.</p>
       <h3>The measures</h3>
       <table class="t">${Object.entries(F).map(([k, [tt, u, d]]) => `<tr><td><b>${esc(tt)}</b>${u ? ` <span class="muted">(${esc(u)})</span>` : ""}</td><td>${esc(d)}</td></tr>`).join("")}</table>
       <h3>Marks on the charts</h3><ul>
@@ -2202,7 +2206,7 @@
         <li><b>Price alerts</b>: a stock and a level; you are told the first time it touches or closes beyond it.</li>
         <li><b>Watchlist</b>: remembers the day and price you added each stock, with its health at the last close.</li>
         <li><b>Users</b>: each user's watchlist, alerts, notes and settings are kept apart${sync.on ? " and saved to your GitHub, the same on every device" : ""}.</li></ul>
-      <h3>Data</h3><p>Stock list: NSE's EQUITY_L and price bands. Index membership: niftyindices.com. Prices: NSE's and BSE's daily files, with Yahoo Finance as a fallback and for intraday prices. Sectors and share counts: Yahoo Finance. Educational only, not investment advice.</p>
+      <h3>Data</h3><p>Stock list: NSE's EQUITY_L and price bands. Index membership: niftyindices.com. Prices: NSE's and BSE's daily files, with Yahoo Finance as a fallback and for intraday prices. Share counts: NSE's daily market-cap file. Sectors: Yahoo Finance. After a demerger the older prices are scaled so the chart has no false gap. Educational only, not investment advice.</p>
     </div>`;
 
     // light up a concept on the drawing

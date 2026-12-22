@@ -51,6 +51,23 @@ def load_previous(today: str) -> tuple[str | None, dict]:
         return None, {}
 
 
+RULES_FILE = HISTORY_DIR / "rules.txt"
+
+
+def rules_id(cfg: dict) -> str:
+    """Short id of everything that decides which stock sits in which stage."""
+    import hashlib
+
+    from . import bases, data, stages
+    h = hashlib.sha256()
+    keys = ("universe", "indicators", "bases", "screens", "stages", "ma_rules_need_full_days", "screens_round_as_shown")
+    h.update(json.dumps({k: cfg.get(k) for k in keys}, sort_keys=True, default=str).encode())
+    for p in (Path(bases.__file__), Path(stages.__file__), data.SCALE_FIXES):
+        if p.exists():
+            h.update(p.read_bytes().replace(b"\r\n", b"\n"))
+    return h.hexdigest()[:16]
+
+
 def save_snapshot(today: str, snap: dict, keep_days: int = 60) -> None:
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     (HISTORY_DIR / f"{today}.json").write_text(json.dumps({"date": today, "screens": snap}, separators=(",", ":")),

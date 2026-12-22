@@ -24,7 +24,7 @@ universe:
   liquidity_sessions: 20       # ...the median day of the last 20 sessions (BananaPatterns: "the MEDIAN day's traded value over the stock's own last 20 trading days")
   min_mcap_cr: 300             # liquidity floor: market cap, ₹ crore
   unknown_mcap: fail           # a stock with no known share count fails the market-cap floor (pass = judge on turnover alone)
-  min_history_days: 0          # sessions of history a stock needs before screens use it (BananaPatterns: none)
+  min_history_days: 252        # sessions of trading a stock needs before a screen uses it, on the day its base is judged (IPO base ignores this)
   # Looser floor for names kept in the site data, so the Filters panel can
   # lower the liquidity floor without a re-run.
   keep_min_turnover_cr: 0.25
@@ -73,6 +73,8 @@ bases:
   higher_low_tolerance_pct: 5  # (flat allowance; used only when higher_low_atr_mult is 0)
   higher_low_atr_mult: 0.9     # ...the shakeout allowance is 0.9 x the stock's 14-day average daily range %...
   higher_low_atr_max_pct: 4    # ...but never more than 4% (6 -> 4: one more same-day start, 8 fewer bases only we list)
+  higher_low_max_closes_under: 2   # a shakeout is short: 2 closes in a row under the outer base's low end the inner base...
+  higher_low_under_pct: 0.5    # ...counting closes more than this % under it
   higher_low_basis: close      # the inner base's low is its lowest close...
   higher_low_parent_basis: low # ...held to the outer base's lowest intraday low before it (best on all four reference sets)
   peak_lookback: 2             # a pivot close must top the close before it
@@ -97,8 +99,8 @@ bases:
   confirm_next_higher_mode: line   # (all = any higher next close; inner = innermost base only) — line: 610 -> 625 same-day starts
   zigzag_pct: 4
   zigzag_atr_mult: 2.0                # swing size used to count contractions inside a base
-  count_reset: sma200          # closes under the 200-day SMA reset the base count to B1...
-  count_reset_closes: 2        # ...this many in a row (one stray close under it does not)
+  count_reset: 12m             # B1, B2 ... count the breakouts of the last 12 months (sma200 = since the last close under the 200-day)
+  count_reset_closes: 2        # (count_reset: sma200 — this many closes in a row under it)
   failed_poke_sessions: 10     # a breakout that closes back inside within N sessions
   history_sessions: 1300       # bases / breakouts kept for charts and "earlier bases" (≈ 5 years)
 
@@ -124,6 +126,7 @@ bases:
 # ---------------------------------------------------------------------------
 # compare screen rules on the values as shown (tightening 0.904 shows as 0.90x and passes "<= 0.90", as on BananaPatterns)
 screens_round_as_shown: true
+ma_rules_need_full_days: true   # a 'vs 50-day' rule needs 50 sessions of trading (vs150: 150, vs200: 200)
 
 screens:
   VCP:

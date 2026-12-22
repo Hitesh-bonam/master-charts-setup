@@ -14,6 +14,7 @@ import logging
 import tempfile
 import time
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -381,6 +382,59 @@ def repair_splits(df: pd.DataFrame, jump_down: float = 0.4, jump_up: float = 0.9
     return df
 
 
+SCALE_FIXES = Path(__file__).with_name("scale_fixes.json")      # found by scanner/scale_audit.py
+
+
+def true_scale(df: pd.DataFrame, reset_gap: float = 0.21, max_gap_days: int = 30) -> tuple[pd.DataFrame, dict]:
+    """(bars on one scale per stock, {symbol: [(day, factor)]}). The cache is not touched.
+
+      * days listed in scale_fixes.json, where Yahoo adjusted only part of the history for a bonus / rights issue:
+        the history before the day is scaled so the day shows the exchange's own move;
+      * price resets — a demerger, or an SME split nobody adjusted: a stock that never traded within `reset_gap`
+        of its last close. Circuit limits (20%) make that impossible on a normal day; the exchange held a price
+        discovery session. The history before is scaled so that day's open continues from the last close, as
+        BananaPatterns does (DCMSRIND 172 -> 51, HEGAM 728 -> 260, VEDL 774 -> 290 are not crashes)."""
+    fixes = json.loads(SCALE_FIXES.read_text(encoding="utf-8")) if SCALE_FIXES.exists() else {}
+    df = df.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
+    same = df["symbol"].eq(df["symbol"].shift()).fillna(False).astype(bool)
+    pc = df["close"].shift().where(same)
+    days = (df["date"] - df["date"].shift()).dt.days.where(same)
+    f = np.ones(len(df))
+    if fixes:
+        near = df.index[df["symbol"].isin({k.split("|")[0] for k in fixes})]
+        for i, s, t, mv in zip(near, df.loc[near, "symbol"], df.loc[near, "date"], (df["close"] / pc).loc[near]):
+            fx = fixes.get(f"{s}|{t:%Y-%m-%d}")
+            if fx and abs(mv / fx[0] - 1) < 0.004:           # still the wrong move (a later re-download may have cured it)
+                f[i] = fx[1]
+    idx = df["symbol"].str.startswith("^")
+    reset = (~idx & (pc > 5) & (df["high"] < pc * f * (1 - reset_gap)) & (days <= max_gap_days)
+             & (df["open"] > 0)).to_numpy()
+    f = np.where(reset, (df["open"] / pc).to_numpy(), f)
+    hit = np.nonzero(np.isfinite(f) & (f != 1.0))[0]
+    if not len(hit):
+        return df, {}
+    log_, scale = {}, np.ones(len(df))
+    start = df.index.to_series().where(~same).ffill().astype(int).to_numpy()
+    for i in hit:
+        scale[start[i]:i] *= f[i]                             # every bar of the stock before that day
+        log_.setdefault(df.at[i, "symbol"], []).append((df.at[i, "date"], float(f[i])))
+    for k in ("open", "high", "low", "close"):
+        df[k] = df[k].to_numpy(dtype="float64") * scale
+    df["volume"] = df["volume"].to_numpy(dtype="float64") / scale
+    log.info("history put on one scale: %d stocks (%d part-adjusted days, %d price resets)",
+             len(log_), len(hit) - int(reset.sum()), int(reset.sum()))
+    return df, log_
+
+
+def scale_ath(ath: dict, changes: dict) -> dict:
+    """All-time highs from before the price history, moved to the same scale."""
+    out = dict(ath)
+    for s, ch in changes.items():
+        if out.get(s) and out[s][1]:
+            out[s] = [out[s][0], float(out[s][1]) * float(np.prod([x for _, x in ch])), *out[s][2:]]
+    return out
+
+
 GAPS_FILE = DATA / "listing_gaps.json"
 
 
@@ -624,6 +678,32 @@ def save_prices(df: pd.DataFrame) -> None:
     out.to_parquet(PRICES_FILE, index=False, compression="zstd")
 
 
+def _steady_refetch(cached: pd.DataFrame, fresh: pd.DataFrame, suspects: set) -> pd.DataFrame:
+    """A split / bonus moves a stock's whole history by one factor. When Yahoo's new download moved only part of
+    it, keep our own history and scale all of it by the factor of the newest day both have."""
+    if fresh.empty or not suspects:
+        return fresh
+    m = fresh[fresh["symbol"].isin(suspects)].merge(cached, on=["symbol", "date"], suffixes=("", "_c"))
+    m = m[(m["close_c"] > 0) & (m["close"] > 0)].sort_values("date")
+    if m.empty:
+        return fresh
+    m["f"] = m["close"] / m["close_c"]
+    parts = []
+    for s, g in m.groupby("symbol"):
+        last = float(g["f"].iloc[-5:].median())
+        if len(g) < 20 or ((g["f"] / last - 1).abs() > 0.015).mean() < 0.02:
+            continue                                          # one factor throughout: Yahoo's history is fine
+        own = cached[(cached["symbol"] == s) & (cached["date"] <= g["date"].iloc[-1])].copy()
+        for k in ("open", "high", "low", "close"):
+            own[k] = own[k] * last
+        own["volume"] = (own["volume"] / last).round()
+        parts.append((s, g["date"].iloc[-1], own))
+        log.info("%s: Yahoo adjusted only part of the history — ours scaled by %.4f instead", s, last)
+    for s, day, own in parts:
+        fresh = pd.concat([fresh[(fresh["symbol"] != s) | (fresh["date"] > day)], own], ignore_index=True)
+    return fresh
+
+
 def _split_suspects(cached: pd.DataFrame, fresh: pd.DataFrame, tol_pct: float) -> list[str]:
     """Symbols whose freshly downloaded closes disagree with the cache on overlapping days."""
     m = cached.merge(fresh, on=["symbol", "date"], suffixes=("_c", "_f"))
@@ -732,7 +812,7 @@ def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataF
         full_new, f2 = (download(refetch, cfg, start=start, label="new") if refetch
                         else (pd.DataFrame(columns=cached.columns), []))
         failed = f1 + f2
-        full_new = full_new.dropna(subset=["close"])
+        full_new = _steady_refetch(cached, full_new.dropna(subset=["close"]), set(suspects))
         keep = cached[~cached["symbol"].isin(suspects)]
         fresh = recent[~recent["symbol"].isin(suspects)]
         # a fresh bar replaces the cached bar of the same symbol and day; cached days Yahoo

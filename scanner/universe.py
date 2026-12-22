@@ -224,6 +224,50 @@ def save_meta(meta: dict) -> None:
     META_FILE.write_text(json.dumps(meta, indent=0, sort_keys=True), encoding="utf-8")
 
 
+NSE_SHARES_URL = "https://nsearchives.nseindia.com/archives/equities/bhavcopy/pr/PR{dmy}.zip"
+
+
+def fetch_nse_shares(days_back: int = 7) -> int:
+    """Share counts from NSE's own daily market-cap file (every NSE stock, SME included) into meta.json as
+    `nse_shares`. Yahoo has none for ~290 small stocks, which used to drop them from every screen.
+    Never stops the run: with no file reachable the last known counts stay."""
+    import zipfile
+
+    today = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    for back in range(days_back):
+        day = today - timedelta(days=back)
+        if day.weekday() >= 5:
+            continue
+        try:
+            r = requests.get(NSE_SHARES_URL.format(dmy=day.strftime("%d%m%y")), headers=HEADERS, timeout=40)
+            if not r.ok:
+                continue
+            z = zipfile.ZipFile(io.BytesIO(r.content))
+            raw = pd.read_csv(z.open(next(n for n in z.namelist() if n.lower().startswith("mcap"))))
+            raw.columns = [c.strip() for c in raw.columns]
+            raw = raw[raw["Series"].astype(str).str.strip().isin(["EQ", "BE", "BZ", "SM", "ST", "SZ"])]
+            n = pd.to_numeric(raw["Issue Size"], errors="coerce")
+        except Exception as exc:
+            log.warning("NSE share counts for %s: %s", day.date(), exc)
+            continue
+        if (n > 0).sum() < 1000:
+            continue
+        meta = load_meta()
+        for s, x in zip(raw["Symbol"].astype(str).str.strip(), n):
+            if x > 0:
+                meta.setdefault(s, {})["nse_shares"] = int(x)
+        save_meta(meta)
+        log.info("share counts from NSE's file of %s: %d stocks", day.date(), int((n > 0).sum()))
+        return int((n > 0).sum())
+    log.warning("no NSE market-cap file reachable — keeping the last known share counts")
+    return 0
+
+
+def share_counts(meta: dict) -> pd.Series:
+    """Shares in issue per stock: NSE's figure, else Yahoo's."""
+    return pd.Series({s: (m or {}).get("nse_shares") or (m or {}).get("shares") for s, m in meta.items()}, dtype="float64")
+
+
 BSE_TICKERS: dict[str, str] = {}      # BSE-only stocks: our symbol -> Yahoo's BSE quote (scrip code + .BO)
 
 
@@ -296,9 +340,10 @@ def refresh_meta(symbols: list[str], cfg: dict, meta: dict | None = None, worker
             return True
 
     # never-fetched first, then the oldest
-    todo = [s for s in symbols if s not in meta]
+    todo = [s for s in symbols if s not in meta or set(meta[s]) <= {"nse_shares"}]
     n_new = len(todo)                   # brand-new listings are always looked up, whatever the budget
-    todo += sorted([s for s in symbols if s in meta and stale(s)], key=lambda s: meta[s].get("ts", ""))
+    first = set(todo)
+    todo += sorted([s for s in symbols if s in meta and s not in first and stale(s)], key=lambda s: meta[s].get("ts", ""))
     todo = todo[:limit]
     if not todo:
         return meta
@@ -326,6 +371,8 @@ def refresh_meta(symbols: list[str], cfg: dict, meta: dict | None = None, worker
                     for k, v in res.items():
                         if v in (None, "") and old.get(k) not in (None, ""):
                             res[k] = old[k]
+                    if old.get("nse_shares"):
+                        res["nse_shares"] = old["nse_shares"]
                     meta[sym] = res
                     done += 1
                 else:

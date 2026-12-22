@@ -21,6 +21,13 @@ log = logging.getLogger("scanner.exchange_lists")
 NSE_SHARE_SERIES = {"EQ", "BE", "BZ", "SM", "ST"}
 
 
+def _day_before(close_before, open_, high):
+    """The price today's move is measured from: the last close, or on the day of a demerger / unadjusted split
+    (never traded within 21% of it, beyond any circuit limit) the opening price — as on the stock's own page."""
+    cb, o, h = (pd.to_numeric(x, errors="coerce").astype(float) for x in (close_before, open_, high))
+    return cb.where(~((cb > 5) & (h < cb * 0.79) & (o > 0)), o)
+
+
 def nse_day(day) -> pd.DataFrame | None:
     """NSE's daily file, company shares only: isin, symbol, name, close, prev, value (₹ cr). None if unreachable."""
     import requests
@@ -39,7 +46,7 @@ def nse_day(day) -> pd.DataFrame | None:
               & ~raw["TckrSymb"].astype(str).str.endswith("-RE")]          # rights entitlements are not shares
     return pd.DataFrame({"date": day.normalize(), "isin": raw["ISIN"].astype(str), "symbol": raw["TckrSymb"].astype(str),
                          "name": raw["FinInstrmNm"].astype(str), "close": raw["ClsPric"].astype(float),
-                         "prev": raw["PrvsClsgPric"].astype(float), "value": raw["TtlTrfVal"].astype(float) / 1e7,
+                         "prev": _day_before(raw["PrvsClsgPric"], raw["OpnPric"], raw["HghPric"]), "value": raw["TtlTrfVal"].astype(float) / 1e7,
                          "series": raw["SctySrs"].astype(str)})
 
 
@@ -50,6 +57,7 @@ def bse_day(day) -> pd.DataFrame | None:
     if b.empty:
         return b
     b = b[b["isin"].astype(str).str.startswith("INE") & b["name"].map(bse_mod.is_equity_name)]
+    b = b.assign(prev=_day_before(b["prev"], b["open"], b["high"]))
     return b[["date", "isin", "code", "name", "close", "prev", "value"]]
 
 

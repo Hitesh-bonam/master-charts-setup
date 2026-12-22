@@ -218,10 +218,13 @@ def main(argv=None):
     ap.add_argument("--backtest", choices=["auto", "yes", "no"], default="auto")
     ap.add_argument("--limit", type=int, default=0, help="only the first N symbols (testing)")
     ap.add_argument("--workers", type=int, default=0, help="processes for the scan (0 = all CPU cores; Linux/macOS only)")
+    ap.add_argument("--snapshot-only", action="store_true", help="with --asof: only store that day's stages, nothing else")
     ap.add_argument("--asof", default=None, help="rebuild as of an earlier day YYYY-MM-DD (implies --offline)")
     args = ap.parse_args(argv)
     if args.asof:
         args.offline = True
+    if args.snapshot_only:
+        args.backtest = "no"
 
     setup_logging(logging.INFO)
     cfg = load_config()
@@ -280,9 +283,23 @@ def main(argv=None):
                 log.warning("BSE files skipped this run: %s", e)
         data_mod.fetch_ath_before_start(symbols, cfg)
         uni_mod.refresh_meta(symbols + _bse_only_symbols(cfg), cfg)
+        uni_mod.fetch_nse_shares()
     if args.asof:
         df = df[df["date"] <= pd.Timestamp(args.asof)]
     log.info("data ready in %.0fs", time.time() - t)
+    # rules changed since the last run: work out the previous day's stages again with the new rules, or the
+    # "what changed" feed would report every difference between old and new rules as a move of the stock
+    rules = ch_mod.rules_id(cfg)
+    if not args.asof and not args.limit and (ch_mod.RULES_FILE.read_text().strip() if ch_mod.RULES_FILE.exists() else "") != rules:
+        prev_day, _ = ch_mod.load_previous(f"{df.loc[df['symbol'] == '^NSEI', 'date'].max():%Y-%m-%d}")
+        if prev_day:
+            import subprocess
+            log.info("the rules changed: rebuilding the lists of %s with the new ones", prev_day)
+            r = subprocess.run([sys.executable, "-m", "scanner.run", "--asof", prev_day, "--snapshot-only"], cwd=ROOT)
+            if r.returncode:
+                log.warning("could not rebuild %s — today's feed may list moves that are only rule changes", prev_day)
+        HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+        ch_mod.RULES_FILE.write_text(rules + "\n", encoding="utf-8")
     if args.limit:
         symbols = symbols[: args.limit]
 
@@ -342,8 +359,11 @@ def main(argv=None):
             names.update({s_: only_names.get(s_) or s_ for s_ in extra})
             bse_only_syms = set(extra)
             log.info("BSE-only stocks added: %d", len(extra))
+    if cfg["data"].get("one_scale", True):
+        stocks, rescaled = data_mod.true_scale(stocks)
+        ath = data_mod.scale_ath(ath, rescaled)
     prices = data_mod.panels(stocks)
-    shares = pd.Series({s: (m or {}).get("shares") for s, m in meta.items()}, dtype="float64")
+    shares = uni_mod.share_counts(meta)
     bse_val = bse_mod.value_panel(bse_cache, prices["close"].index, prices["close"].columns) if bse_cache is not None else None
     p = Panel(prices, cfg, shares=shares, ath_before=ath, bse_value=bse_val, nse_first=nse_first)
     sm = StockMeasures(p)
@@ -351,6 +371,8 @@ def main(argv=None):
     asof = dates[-1].strftime("%Y-%m-%d")
     # every stock trading on NSE or BSE, for the NSE / BSE lists on the Screens page (never stops the build)
     try:
+        if args.snapshot_only:
+            raise LookupError("not needed for a snapshot")
         from . import exchange_lists as xl_mod
         only_map = json.loads(bse_mod.ONLY_META.read_text(encoding="utf-8")).get("symbols", {}) if bse_mod.ONLY_META.exists() else {}
         lists = None if args.offline else xl_mod.build(list(dates[-5:]), names, meta, shares, only_map)
@@ -406,6 +428,9 @@ def main(argv=None):
     stages = all_stages(rows, cfg)
     for name, st in stages.items():
         log.info("%-22s " + "  ".join(f"{k} {len(st[k])}" for k in STAGES), name)
+    if args.snapshot_only:
+        ch_mod.save_snapshot(asof, ch_mod.snapshot(stages), keep_days=400)
+        return 0
     prev_day, prev = ch_mod.load_previous(asof)
     events = ch_mod.events_for(stages, prev, {r["s"]: r for r in rows}, asof, cfg["screens"]) if prev_day else {k: [] for k in stages}
     snap = ch_mod.snapshot(stages)
@@ -486,6 +511,7 @@ def main(argv=None):
         "screens": {k: {**v, "slug": slug(k), "abbr": LABEL_ABBR.get(k)} for k, v in cfg["screens"].items()},
         "stages": cfg["stages"], "universe": cfg["universe"], "tags": cfg.get("tags", {}),
         "round_shown": bool(cfg.get("screens_round_as_shown", False)),
+        "ma_full_days": bool(cfg.get("ma_rules_need_full_days")),
         "indices": {k: v for k, v in INDICES.items()}, "index_lists": sorted(im.get("members", {}).keys()),
         "rows": rows,
     }

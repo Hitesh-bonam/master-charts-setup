@@ -145,3 +145,45 @@ def test_single_bar_on_wrong_scale_is_fixed_alone(monkeypatch, tmp_path):
     monkeypatch.setattr(data, "bhavcopy_any", fake)
     out = data.repair_splits(a)
     assert (out["close"] == 100.0).all()
+
+
+def _stock(sym, closes, start="2026-01-01", **over):
+    d = pd.bdate_range(start, periods=len(closes)); c = np.array(closes, float)
+    f = pd.DataFrame({"date": d, "symbol": sym, "open": c, "high": c * 1.01, "low": c * 0.99, "close": c, "volume": 1000.0})
+    return f.assign(**over)
+
+
+def test_true_scale_demerger_partial_bonus_and_real_falls(monkeypatch, tmp_path):
+    fx = tmp_path / "fixes.json"
+    monkeypatch.setattr(data, "SCALE_FIXES", fx)
+    dem = _stock("DEMERGED", [172.0] * 5 + [52.0, 53.0]); dem.loc[5, "open"] = 51.0
+    crash = _stock("CRASHED", [100.0] * 5 + [75.0, 70.0]); crash.loc[5, ["open", "high"]] = [95.0, 96.0]     # traded all the way down
+    bonus = _stock("BONUS", [300.0] * 5 + [201.0, 202.0]); cured = _stock("CURED", [200.0] * 5 + [201.0, 202.0])
+    day = f"{bonus['date'][5]:%Y-%m-%d}"
+    fx.write_text(data.json.dumps({f"BONUS|{day}": [0.67, 0.6666667], f"CURED|{day}": [0.67, 0.6666667]}))
+    df = pd.concat([dem, crash, bonus, cured], ignore_index=True); before = df.copy()
+    out, ch = data.true_scale(df)
+    pd.testing.assert_frame_equal(df, before)                                  # the cache itself is untouched
+    c = {s: g["close"].to_numpy() for s, g in out.groupby("symbol")}
+    assert np.allclose(c["DEMERGED"], [51] * 5 + [52, 53]) and np.allclose(c["BONUS"], [200] * 5 + [201, 202])
+    assert np.allclose(c["CRASHED"], [100] * 5 + [75, 70]) and np.allclose(c["CURED"], [200] * 5 + [201, 202])
+    assert set(ch) == {"DEMERGED", "BONUS"}
+    v = out[out["symbol"] == "BONUS"]["volume"].to_numpy()
+    assert np.allclose(v[:5], 1500) and v[5] == 1000                           # traded value stays the same
+    ath = data.scale_ath({"DEMERGED": ["2010-01-01", 344.0], "CRASHED": ["2010-01-01", 200.0], "NEW": None}, ch)
+    assert np.isclose(ath["DEMERGED"][1], 102.0) and ath["CRASHED"][1] == 200.0 and ath["NEW"] is None
+
+
+def test_partly_adjusted_download_is_replaced_by_our_history():
+    old = _stock("X", [300.0] * 60); good = _stock("X", [150.0] * 60); part = _stock("X", [300.0] * 50 + [150.0] * 10)
+    assert np.allclose(data._steady_refetch(old, good, {"X"})["close"], 150)
+    assert np.allclose(data._steady_refetch(old, part, {"X"})["close"], 150)
+
+
+def test_scale_audit_finds_the_error_not_the_ex_date():
+    from scanner import scale_audit
+    true = [300.0] * 20 + [150.0] * 10                                         # 1:1 bonus, ex-date = day 20
+    ours = [300.0] * 12 + [150.0] * 18                                         # adjusted back to day 12 only
+    f = scale_audit.find(_stock("X", ours), [_stock("X", true)])
+    assert list(f) == [f"X|{pd.bdate_range('2026-01-01', periods=30)[12]:%Y-%m-%d}"] and f[next(iter(f))][1] == 0.5
+    assert scale_audit.find(_stock("X", [150.0] * 30), [_stock("X", true)]) == {}
