@@ -242,3 +242,33 @@ def test_index_days_are_completed_from_the_exchange_file(monkeypatch):
     assert not out.index.duplicated().any()
     monkeypatch.setattr(data, "nse_index_closes", lambda d: (_ for _ in ()).throw(AssertionError("read again")))
     assert len(data.repair_index_days(out.reset_index())) == len(out)     # nothing left to do: no download
+
+
+def test_stock_file_before_index_file_keeps_nse_stocks(monkeypatch):
+    """23 Dec 2026, 16:36: NSE's stock file was out, its index file was not. All prices came from Yahoo,
+    which has no SME closes: 132 stocks left the site, and the day was not marked to be done again."""
+    days = pd.to_datetime(["2026-12-22", "2026-12-23"])
+    cached = pd.concat([_bars("AAA", days[:1], 100.0), _bars("SMECO", days[:1], 50.0), _bars("SPLIT", days[:1], 1000.0), _bars("^NSEI", days[:1], 25000.0)], ignore_index=True)
+
+    def bhav(d):
+        k = int(pd.Timestamp(d) == days[1])
+        b = pd.concat([_bars("AAA", [d], 100.0 + k), _bars("SMECO", [d], 50.0 + k), _bars("SPLIT", [d], [1000.0, 52.0][k])], ignore_index=True)
+        b["prev"] = [100.0, 50.0, 1000.0]                      # SPLIT, 1:20: NSE's previous close not adjusted
+        return b
+    asked = []
+
+    def yahoo(syms, cfg, **k):
+        asked.append(list(syms))
+        return _bars("^NSEI", [days[1]], 25100.0), []
+    monkeypatch.setattr(data, "bhavcopy", bhav)
+    monkeypatch.setattr(data, "nse_index_closes", lambda d: _bars("^NSEI", [d], 25000.0) if pd.Timestamp(d) == days[0] else _bars("^NSEI", [], 1.0))
+    monkeypatch.setattr(data, "now_ist", lambda: pd.Timestamp("2026-12-23 16:36"))
+    monkeypatch.setattr(data, "download", yahoo)
+    monkeypatch.setattr(data, "INDICES", {"^NSEI": "Nifty 50"})
+    monkeypatch.setattr(data, "PROVISIONAL_DAYS", set())
+    recent, suspects, _ = data._recent_from_nse(cached, ["AAA", "SMECO", "SPLIT", "^NSEI"], {"data": {}})
+    today = recent[recent["date"] == days[1]].set_index("symbol")["close"]
+    assert today.to_dict() == {"AAA": 101.0, "SMECO": 51.0, "SPLIT": 52.0, "^NSEI": 25100.0}
+    assert asked == [["^NSEI"]] and suspects == ["SPLIT"] and data.PROVISIONAL_DAYS == {"2026-12-23"}
+    monkeypatch.setattr(data, "download", lambda *a, **k: (_bars("^NSEI", [], 1.0), []))      # Yahoo has no index either
+    assert data._recent_from_nse(cached, ["AAA", "SMECO", "^NSEI"], {"data": {}}) is None

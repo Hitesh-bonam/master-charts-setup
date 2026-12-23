@@ -818,6 +818,13 @@ def _split_suspects(cached: pd.DataFrame, fresh: pd.DataFrame, tol_pct: float) -
     return bad[bad > tol_pct].index.tolist()
 
 
+def _mark_provisional(day) -> None:
+    """`day` is being published without all of NSE's own files: tonight's next runs must do it again."""
+    day = pd.Timestamp(day)
+    if day.weekday() < 5 and market_closed_for(day):
+        PROVISIONAL_DAYS.add(day.strftime("%Y-%m-%d"))
+
+
 def _recent_from_nse(cached: pd.DataFrame, old: list[str], cfg: dict):
     """New daily bars from NSE's own files: one bhavcopy + one index file per day, from the cache's
     last day (re-read, so a bar that came from Yahoo is replaced by NSE's official one) to today.
@@ -835,6 +842,7 @@ def _recent_from_nse(cached: pd.DataFrame, old: list[str], cfg: dict):
         b = bhavcopy(d)
         if b is None:
             log.warning("NSE archives unreachable — falling back to Yahoo for the daily update")
+            _mark_provisional(today)
             return None
         if b.empty:
             if d == today and d.weekday() < 5 and market_closed_for(d):   # NSE publishes in the evening; Yahoo is often earlier
@@ -847,6 +855,15 @@ def _recent_from_nse(cached: pd.DataFrame, old: list[str], cfg: dict):
                     PROVISIONAL_DAYS.add(d.strftime("%Y-%m-%d"))
             continue                           # holiday
         ix = nse_index_closes(d)
+        if ix.empty and d == today:            # the stock file is out before the index file (23 Dec 2026): keep NSE's
+            _mark_provisional(d)               # stocks (Yahoo has no SME closes), take only the indices from Yahoo for now
+            y, _ = download([tk for tk in INDICES if tk in want and tk not in YAHOO_ONLY_INDICES], cfg,
+                            start=d.strftime("%Y-%m-%d"), label="today's indices")
+            ix = y[y["date"] == d].dropna(subset=["close"])
+            if "^NSEI" in set(ix["symbol"]):
+                log.info("NSE has not published the indices of %s yet — %d from Yahoo for now", d.date(), len(ix))
+            else:
+                ix = ix.iloc[0:0]
         if ix.empty:
             log.warning("NSE index file for %s missing — falling back to Yahoo", d.date())
             return None
@@ -873,7 +890,11 @@ def _recent_from_nse(cached: pd.DataFrame, old: list[str], cfg: dict):
     r = recent.sort_values(["symbol", "date"])
     exp = r.groupby("symbol")["close"].shift(1).fillna(r["symbol"].map(base))
     dev = (r["prev"] / exp - 1).abs() * 100
-    suspects = sorted(set(r.loc[dev > tol, "symbol"]))
+    # ... or as a move no stock makes in a day: NSE's file of 23 Dec 2026 gave BOSCHLTD's previous close
+    # before its 1:20 split (54,735 against 3,270). Yahoo's history, adjusted for it, is read again
+    move = r["close"] / exp - 1
+    jump = ((move < -0.4) | (move > 0.9)) & ~r["symbol"].str.startswith("^")
+    suspects = sorted(set(r.loc[(dev > tol) | jump, "symbol"]))
     return recent.drop(columns=["prev", "isin"], errors="ignore"), suspects, days[0]
 
 
