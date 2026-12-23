@@ -59,14 +59,14 @@ def rules_id(cfg: dict) -> str:
     import hashlib
     import inspect
 
-    from . import bases, data, stages
+    from . import bases, bse, data, stages
     h = hashlib.sha256()
     keys = ("universe", "indicators", "bases", "screens", "stages", "ma_rules_need_full_days", "screens_round_as_shown")
     h.update(json.dumps({k: cfg.get(k) for k in keys}, sort_keys=True, default=str).encode())
     for p in (Path(bases.__file__), Path(stages.__file__), data.SCALE_FIXES):
         if p.exists():
             h.update(p.read_bytes().replace(b"\r\n", b"\n"))
-    for f in (data.true_scale, data.official_special_sessions):      # the price repairs move stocks between lists too
+    for f in (data.true_scale, data.official_special_sessions, bse.nse_holes, bse.fill_holes):      # the price repairs move stocks between lists too
         h.update(inspect.getsource(f).encode())
     return h.hexdigest()[:16]
 

@@ -378,6 +378,7 @@ def main(argv=None):
         only_map = json.loads(bse_mod.ONLY_META.read_text(encoding="utf-8")).get("symbols", {}) if bse_mod.ONLY_META.exists() else {}
         lists = None if args.offline else xl_mod.build(list(dates[-5:]), names, meta, shares, only_map)
         if lists is not None:
+            xl_mod.same_move_as_pages(lists["rows"], p.close, asof)
             _json(DOCS / "data" / "all_stocks.json", {"asof": asof, "source": "exchange files", **lists})
         else:                                          # an exchange file unreachable: the stocks we hold prices for
             _json(DOCS / "data" / "all_stocks.json",

@@ -112,3 +112,34 @@ def test_exchange_lists_use_names_other_sites_know(monkeypatch):
     monkeypatch.setattr(xl.bse_mod, "bhavcopy", lambda d: b)
     out = xl.build([day], {}, {}, None, {})
     assert {r[0]: r[2] for r in out["rows"]} == {"MACH": 1, "MDRNSTL": 2, "541973": 2}
+
+
+def test_years_off_nse_are_filled_from_bse():
+    """Listed on NSE, gone for a while (one lone special session in between), back later, with a 1:1 bonus while
+    it was away: BSE's bars fill the hole and the older NSE bars move to today's scale."""
+    days = pd.bdate_range("2023-01-02", periods=200)
+    full = np.r_[np.full(100, 200.0), np.full(100, 100.0)] * (1 + 0.001 * np.arange(200))      # bonus on day 100
+    row = lambda i, s, c: {"date": days[i], "symbol": s, "open": c, "high": c * 1.01, "low": c * .99, "close": c, "volume": 1000.0}
+    nse_days = [*range(0, 60), 110, *range(150, 200)]
+    prices = pd.DataFrame([row(i, "GONE", full[i]) for i in nse_days] + [row(i, "STAYS", 50.0) for i in range(200)]
+                          + [row(i, "HALTED", 9.0) for i in nse_days])
+    cache = pd.DataFrame([{**row(i, "GONE", full[i]), "prev": full[i - 1] / (2 if i == 100 else 1) if i else full[0]} for i in range(200)]
+                         + [{**row(i, "HALTED", 9.0), "prev": 9.0} for i in nse_days])
+    holes = bse.nse_holes(prices, cache)
+    assert holes == {"GONE": [(days[59], days[150])]}, "a stock BSE didn't trade either stays as it is"
+    out = bse.fill_holes(prices, cache, holes, {"GONE": [[str(days[100].date()), 2.0]]})
+    g = out[out["symbol"] == "GONE"].sort_values("date")
+    assert list(g["date"]) == list(days)
+    assert g["close"].pct_change().abs().max() < 0.01, "one scale: no jump at the seams or on the bonus day"
+    assert abs(g["close"].iloc[0] - 100) < 0.5 and g["close"].iloc[-1] == full[-1]
+    for s in ("STAYS", "HALTED"):
+        assert out[out["symbol"] == s]["close"].tolist() == prices[prices["symbol"] == s]["close"].tolist()
+
+
+def test_exchange_lists_show_the_pages_move():
+    from scanner.exchange_lists import same_move_as_pages
+    close = pd.DataFrame({"SPLIT": [2736.75, 3270.0], "OLD": [10.0, 11.0]}, index=pd.to_datetime(["2026-12-22", "2026-12-23"]))
+    mk = lambda s, c, chg, d: [s, s, 1, c, chg, 1.0, 1.0, None, d, None]
+    rows = [mk("SPLIT", 3270.0, 16.16, "2026-12-23"), mk("OLD", 10.0, 3.0, "2026-12-22"), mk("NOPAGE", 5.0, 1.0, "2026-12-23")]
+    same_move_as_pages(rows, close, "2026-12-23")
+    assert [r[4] for r in rows] == [19.48, 3.0, 1.0]

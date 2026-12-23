@@ -249,6 +249,77 @@ def pre_nse_bars(cache: pd.DataFrame, prices: pd.DataFrame, min_days: int = 20, 
     return res
 
 
+HOLE_DAYS = 25           # an NSE history with no bar for longer than this has a hole ...
+HOLE_MIN_BARS = 10       # ... filled when BSE traded at least this many days in it
+
+
+def nse_holes(prices: pd.DataFrame, cache: pd.DataFrame) -> dict:
+    """{symbol: [(last NSE day before, first NSE day after), ...]} for stocks that left NSE for a while but
+    kept trading on BSE (Kovai, Force Motors, Kennametal: off NSE from 26 Oct 2023 until they listed again).
+    Lone NSE bars between two holes (a special session) don't end a hole."""
+    p = prices.loc[~prices["symbol"].astype(str).str.startswith("^"), ["symbol", "date"]].sort_values(["symbol", "date"])
+    gap = p.groupby("symbol", observed=True)["date"].diff().dt.days
+    names = set(p.loc[gap > HOLE_DAYS, "symbol"].astype(str))
+    if not names:
+        return {}
+    days = {str(s): g["date"].to_numpy() for s, g in p[p["symbol"].astype(str).isin(names)].groupby("symbol", observed=True)}
+    traded = cache[cache["symbol"].astype(str).isin(names) & (cache["volume"] > 0)]
+    out = {}
+    for sym, g in traded.groupby("symbol", observed=True):
+        d, b = pd.DatetimeIndex(days[str(sym)]), np.sort(g["date"].to_numpy())
+        cut = np.nonzero(np.diff(d).astype("timedelta64[D]").astype(int) > HOLE_DAYS)[0]
+        holes = []
+        for i in cut:
+            if holes and i - holes[-1][1] < 5:              # fewer than 5 NSE bars since the last hole: one hole
+                holes[-1][1] = i + 1
+            else:
+                holes.append([i, i + 1])
+        ok = [(d[a], d[z]) for a, z in holes if ((b > d[a].to_datetime64()) & (b < d[z].to_datetime64())).sum() >= HOLE_MIN_BARS]
+        if ok:
+            out[str(sym)] = ok
+    return out
+
+
+def fill_holes(prices: pd.DataFrame, cache: pd.DataFrame, holes: dict, splits: dict | None = None) -> pd.DataFrame:
+    """The prices with BSE's bars in those holes, joined to NSE on the first day back. A split inside the hole
+    is applied to everything before it, so both sides are on one scale."""
+    if not holes:
+        return prices
+    names = prices["symbol"].astype(str)
+    keep, parts = prices[~names.isin(holes)], []
+    mine = prices[names.isin(holes)].assign(symbol=lambda x: x["symbol"].astype(str))
+    ohlc = ["open", "high", "low", "close"]
+    bse = {str(s): g.sort_values("date") for s, g in cache[cache["symbol"].astype(str).isin(holes)].groupby("symbol", observed=True)}
+    for sym, g in mine.groupby("symbol"):
+        g = g.sort_values("date").astype({"volume": "float64"})
+        for a, z in sorted(holes[sym], reverse=True):       # newest first: older bars take every later scale
+            b = bse[sym]
+            b = b[(b["date"] >= a - pd.Timedelta(days=10)) & (b["date"] <= z) & (b["close"] > 0)]
+            adj = _adj_factors(b["date"].values, b["close"].to_numpy(float), b["prev"].to_numpy(float), (splits or {}).get(sym), upto=z)
+            b = b.assign(volume=b["volume"] / adj, **{k: b[k] * adj for k in ohlc})
+            inside = b[(b["date"] > a) & (b["date"] < z) & (b["volume"] > 0)]
+            if inside.empty:
+                continue
+            same = b[b["date"] == z]
+            back = float(g.loc[g["date"] == z, "close"].iloc[0])
+            k = back / float((same if len(same) else inside)["close"].iloc[-1])
+            if not np.isfinite(k) or k <= 0:
+                continue
+            k = 1.0 if abs(k - 1) < 0.03 else k            # the two exchanges' closes differ a little
+            inside = inside.assign(volume=(inside["volume"] / k).round(), **{c: (inside[c] * k).round(4) for c in ohlc})
+            old, new = g[g["date"] <= a], g[g["date"] >= z]
+            before = b[b["date"] <= a]
+            if len(before) and len(old):
+                r = float(before["close"].iloc[-1]) * k / float(old["close"].iloc[-1])
+                if np.isfinite(r) and r > 0 and abs(r - 1) > 0.03:
+                    old = old.assign(volume=(old["volume"] / r).round(), **{c: old[c] * r for c in ohlc})
+            g = pd.concat([old, inside.assign(symbol=sym)[["date", "symbol", *ohlc, "volume"]], new], ignore_index=True)
+        parts.append(g)
+    filled = pd.concat(parts, ignore_index=True)
+    filled["symbol"] = filled["symbol"].astype(prices["symbol"].dtype)
+    return pd.concat([keep, filled], ignore_index=True)
+
+
 def attach(stocks: pd.DataFrame, cal, cfg: dict, asof=None):
     """BSE for the pipeline: (stocks + BSE bars before each NSE listing, BSE cache or None, first NSE day)."""
     # dates can arrive as numbers when a day falls back to Yahoo: make them real dates first
@@ -263,11 +334,18 @@ def attach(stocks: pd.DataFrame, cal, cfg: dict, asof=None):
         first = nse_first
         stretch = cache.groupby("symbol")["date"].min()
         need = [s_ for s_ in stretch.index if s_ in first.index and stretch[s_] < first[s_] - pd.Timedelta(days=28)]
+        holes = nse_holes(stocks, cache)
+        need = sorted(set(need) | set(holes))
         try:
             splits = yahoo_splits({s_: f"{s_}.BO" for s_ in need}) if cfg["data"].get("bse_splits_yahoo", True) else {}
         except Exception as e:
             log.warning("Yahoo split lists unavailable: %s", e)
             splits = {}
+        if holes:
+            before = len(stocks)
+            real = set(pd.DatetimeIndex(cal))
+            stocks = fill_holes(stocks, cache[cache["date"].isin(real)], holes, splits)
+            log.info("BSE prices for the years off NSE: %d bars for %d stocks", len(stocks) - before, len(holes))
         pre = pre_nse_bars(cache, stocks, splits=splits)
         pre = pre[pre["date"].isin(set(cal))]
         if len(pre):

@@ -62,6 +62,19 @@ def bse_day(day) -> pd.DataFrame | None:
     return b[["date", "isin", "code", "name", "close", "prev", "value"]]
 
 
+def same_move_as_pages(rows: list, close: pd.DataFrame, asof: str) -> None:
+    """A stock that has its own page shows the page's 1-day % here too (on a split day the exchange file's
+    previous close is unadjusted, and the opening price is only a guess). Changes the rows in place."""
+    if len(close) < 2:
+        return
+    last, prev = close.iloc[-1], close.iloc[-2]
+    for r in rows:
+        if r[0] in close.columns and r[8] == asof:
+            c, pv = last[r[0]], prev[r[0]]
+            if c == c and pv == pv and pv > 0 and abs(c - r[3]) < 0.02:
+                r[4] = round((c / pv - 1) * 100, 2)
+
+
 def build(days, names: dict, meta: dict, shares, bse_only_syms: dict | None = None) -> dict | None:
     """{rows: [[symbol, name, exchanges (1 NSE, 2 BSE, 3 both), close, 1-day %, value ₹ cr, mcap ₹ cr, sector,
     last trade day, bse code]], counts} from the last `days` sessions; None when an exchange can't be read."""
