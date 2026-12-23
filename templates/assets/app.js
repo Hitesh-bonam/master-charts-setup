@@ -592,6 +592,10 @@
   const tvLink = (r) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym(r))}`;
   // Investing.com has its own short names (PANORAMA is PANM there): its search finds a company by ISIN every time
   const invLink = (sym, name) => `https://in.investing.com/search/?q=${encodeURIComponent(S.X.isin[sym] || (name || sym).replace(/\b(limited|ltd)\b\.?/gi, "").trim())}`;
+  // Google Finance opens a stock's own page from its exchange symbol (Investing.com can't: its page names are its own).
+  // It has no NSE SME stocks: those open on Screener.in instead.
+  const isSme = (r) => r.ser === "SM" || r.ser === "ST";
+  const gfLink = (r) => `https://www.google.com/finance/quote/${r.ser || !S.X.bse[r.s] ? encodeURIComponent(r.s) + ":NSE" : S.X.bse[r.s] + ":BOM"}`;
   const slugOf = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const bseLink = (r) => `https://www.bseindia.com/stock-share-price/${slugOf(r.n || r.s)}/${slugOf(r.s)}/${S.X.bse[r.s]}/`;
   const nseLink = (r) => `https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}`;
@@ -675,7 +679,7 @@
       ${metricsHTML(r, x)}
       <div class="ft">
         <span>${eb && eb.num ? `Earlier bases · <b class="${cls(eb.gain)}" data-tip="Best earlier ${esc(sc.abbr || "")} breakout: pivot → played-out close (or today's close if still live)">B${eb.num} ${eb.gain > 0 ? "+" : ""}${Math.round(eb.gain)}%</b>` : ""}</span>
-        <span><a href="#/stock/${encodeURIComponent(r.s)}">Details</a> · <a href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a> · <a href="${invLink(r.s, r.n)}" target="_blank" rel="noopener" title="Finds this company on Investing.com">Investing ↗</a></span>
+        <span><a href="#/stock/${encodeURIComponent(r.s)}">Details</a> · <a href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a> · ${isSme(r) ? `<a href="${scrLink(r)}" target="_blank" rel="noopener">Screener.in ↗</a>` : `<a href="${gfLink(r)}" target="_blank" rel="noopener">Google Finance ↗</a>`}</span>
       </div>
     </div>`;
   }
@@ -1266,7 +1270,7 @@
     const r = S.bySym[sym];
     if (!r) {
       app().innerHTML = `<h1>${esc(sym)}</h1><p class="muted">Not in today's universe (too illiquid, too new, or not an NSE EQ/BE stock).
-        <a href="${tvLink({ s: sym, ser: 1 })}" target="_blank" rel="noopener">Open on TradingView ↗</a> · <a href="${invLink(sym)}" target="_blank" rel="noopener">Investing ↗</a></p>`;
+        <a href="${tvLink({ s: sym, ser: 1 })}" target="_blank" rel="noopener">Open on TradingView ↗</a> · <a href="${gfLink({ s: sym, ser: 1 })}" target="_blank" rel="noopener">Google Finance ↗</a></p>`;
       return;
     }
     if (!S.market) { try { S.market = await getJSON("data/market.json"); } catch (e) { S.market = {}; } }
@@ -1325,8 +1329,9 @@
         <span class="tiny muted"><span style="color:var(--squat)">○</span> squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout</span>
         <span style="flex:1"></span>
         <a class="btn small" href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a>
-        <a class="btn small" href="${invLink(r.s, r.n)}" target="_blank" rel="noopener" title="Finds this company on Investing.com">Investing ↗</a>
+        ${isSme(r) ? "" : `<a class="btn small" href="${gfLink(r)}" target="_blank" rel="noopener">Google Finance ↗</a>`}
         <a class="btn small" href="${scrLink(r)}" target="_blank" rel="noopener">Screener.in ↗</a>
+        <a class="btn small" href="${invLink(r.s, r.n)}" target="_blank" rel="noopener" title="Opens Investing.com's search with this company found; click it there">Find on Investing ↗</a>
       </div>
       <div class="card bigchart" id="bigcard"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
         <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>

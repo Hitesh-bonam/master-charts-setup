@@ -1,6 +1,11 @@
 [
  {
   "d": "2026-12-23",
+  "t": "One click to the stock on Google Finance",
+  "s": "The new Google Finance button opens the stock's own page straight away. SME stocks, which Google doesn't have, open on Screener.in. Investing.com only allows a search, so that button is now called Find on Investing."
+ },
+ {
+  "d": "2026-12-23",
   "t": "Links that open the right company",
   "s": "Investing, TradingView, Screener, NSE and BSE links now go to the exact company, including SME and BSE-only stocks, whose names differ on other sites. The BSE list shows short names instead of number codes. Bonds, rights and funds no longer appear among the stocks."
  },
