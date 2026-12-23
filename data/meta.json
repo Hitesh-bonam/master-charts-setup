@@ -5359,7 +5359,7 @@
 "industry": "Auto Parts",
 "mcap": 1678328070144,
 "name": "Bosch Limited",
-"nse_shares": 29496100,
+"nse_shares": 589922000,
 "sector": "Consumer Cyclical",
 "shares": 29496100,
 "ts": "2026-12-11"
@@ -29255,6 +29255,7 @@
 "ts": "2026-12-12"
 },
 "SILLVERTON": {
+"nse_shares": 280982145,
 "tried": "2026-12-23"
 },
 "SILVER": {
@@ -31390,6 +31391,7 @@
 "tried": "2026-12-12"
 },
 "SVATANTRA": {
+"nse_shares": 927268749,
 "tried": "2026-12-23"
 },
 "SVGLOBAL": {
