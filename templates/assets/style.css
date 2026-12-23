@@ -755,3 +755,48 @@ html.dark .pill.blue { color: #a9b3ff; background: color-mix(in srgb, var(--acce
 .scard .hd > div:first-child { min-width: 0; flex: 1 1 auto; } .scard .px { flex: 0 0 auto; } .scard .nm { max-width: min(280px, 100%); }
 /* price-alert form: every field the same height, so labels line up */
 .pa-form input, .pa-form select, .pa-form .btn { height: 36px; box-sizing: border-box; margin: 0; }
+
+/* screens page: search, more filters, drop-down menus, chips, combined / ready-made screens */
+#scr-q { width: 220px; padding: 6px 10px; border: 1px solid var(--line); background: var(--card); border-radius: 8px; }
+.stage .n small { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--muted); margin-left: 8px; }
+.btn.on { border-color: var(--accent); color: var(--pivot); }
+html.dark .btn.on { color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn .cnt { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-fill, #fff); font-size: 11px; text-align: center; }
+.toolbar.f-more { padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; gap: 8px 14px; }
+.toolbar[hidden] { display: none; }
+.menu { position: relative; }
+.menu > summary { list-style: none; user-select: none; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu-box { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 380px; max-width: calc(100vw - 16px); padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 34px rgba(16,24,40,.16); }
+.menu-box.narrow { width: 260px; padding: 6px; }
+.menu-box .big { font-size: 13px; color: var(--ink); font-weight: 600; margin-bottom: 8px; }
+.menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.toolbar .menu-grid label { color: var(--ink); font-size: 13px; }
+.menu-box p { margin: 10px 0 0; }
+.menu-box.narrow p { margin: 4px 0; padding: 0 10px; }
+.menu-box button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.menu-box button:hover { background: var(--hover); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 12px; }
+.chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 2px 10px; font-size: 12px; cursor: pointer; text-decoration: none; }
+.chip:hover { border-color: var(--muted); }
+.chip.clear { border-color: transparent; background: none; color: var(--muted); }
+a.pill { text-decoration: none; }
+.scard .tags { row-gap: 6px; }
+.sp-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sp-facts:empty { display: none; }
+.qd { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.qd.pow { background: var(--accent); } .qd.turn { background: var(--ma1); } .qd.cool { background: var(--squat); } .qd.fall { background: var(--down); }
+#se-mode { margin-bottom: 12px; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick label { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.pick label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.lib { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
+.lib-i { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.lib-i p { margin: 0; font-size: 13px; } .lib-i .btn { align-self: flex-start; margin-top: auto; text-decoration: none; }
+@media (max-width: 800px) {
+  #scr-q { width: 100%; }
+  .tb-scr > label { flex: 1 1 calc(50% - 8px); min-width: 0; }
+  .tb-scr > label > select, .tb-scr > label > input[type=number] { flex: 1 1 0; min-width: 0; width: 0 !important; text-overflow: ellipsis; }
+  .tb-scr > label:has(> .btn) { flex-basis: 100%; white-space: nowrap; }
+}

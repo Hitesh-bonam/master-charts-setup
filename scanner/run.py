@@ -479,6 +479,11 @@ def main(argv=None):
     except Exception as e:
         log.warning("announcements skipped: %s", e)
     syms = [r["s"] for r in rows]
+    try:                                       # results dates, F&O, surveillance, latest filings: for cards and filters
+        from . import announcements as ann_mod, extras as ex_mod
+        _json(out / "extras.json", ex_mod.build(syms, asof, data_mod.now_ist().date(), ann_mod.site_payload()["items"], ind_groups, offline=args.offline))
+    except Exception as e:
+        log.warning("extras skipped: %s", e)
     rets = {s: [_r(g_rets.get(k, {}).get(s)) for k in ("r1w", "r1m", "r3m")] for s in syms}
     _json(out / "market.json", {"asof": asof, "indices": indices, "industries": ind_groups, "sectors": sec_groups,
                                 "nse_industries": nind_groups, "history": hist, "rets": rets})

@@ -1,5 +1,10 @@
 [
  {
+  "d": "2026-12-23",
+  "t": "Search, more filters, combined screens and downloads",
+  "s": "On every screen you can now find a stock by name, and see why it isn't there if it's missing. New filters: strength, results dates, filings, F&O and exchange surveillance. Cards show the last and next results, the newest filing that matters, F&O and surveillance labels, and how strong the industry is. Choose which measures you see under the charts. Combine two or more screens into one, or add a ready-made one, from + New screen. Download any list for Excel, or copy it for TradingView."
+ },
+ {
   "d": "2026-12-18",
   "t": "Price alerts, live prices, stage moves, watchlist health",
   "s": "Price alerts: add a stock, a level and a note; you're told when it touches or closes beyond the level. Prices now update every 30 minutes while the market is open (delayed up to ~20 min). Each stock page has a Stage moves timeline, and the Watchlist shows how many of your stocks are above the 50/200-day lines, in an uptrend, near highs and up today, and what changed at the last close."

@@ -241,7 +241,9 @@
 
   // ------------------------------------------------------------------ data
   async function getJSON(url) {
-    const r = await fetch(url, { cache: "no-cache" });
+    const get = () => fetch(url, { cache: "no-cache" });
+    let r = await get().catch(() => null);
+    if (!r || r.status >= 500) { await new Promise((ok) => setTimeout(ok, 700)); r = await get(); }      // a dropped connection: once more
     if (!r.ok) throw new Error(url + " " + r.status);
     return r.json();
   }
@@ -259,7 +261,11 @@
   }
 
   async function loadMain() {
+    // results dates, F&O, surveillance and latest filings: the site works without them
+    const extra = getJSON("data/extras.json").catch(() => null);
     S.R = await getJSON("data/results.json");
+    S.X = { res: {}, fo: [], sv: {}, an: {}, cats: [], ind: {}, ...((await extra) || {}) };
+    S.fo = new Set(S.X.fo);
     S.rows = S.R.rows;
     S.rows.forEach(prepRow);
     S.bySym = {};
@@ -340,6 +346,8 @@
     for (const [k, v] of Object.entries(store.get("screens", {}))) out[k] = { ...v, slug: "c-" + slugify(k), preset: false };
     return out;
   }
+  // a screen made of other screens: {combine: [names], mode: "any" | "all"}; a part that no longer exists is left out
+  const partsOf = (sc) => (sc.combine || []).map((k) => [k, S.R.screens[k] || store.get("screens", {})[k]]).filter(([, v]) => v && !v.combine);
   const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   function screenBySlug(slug) {
     const all = allScreens();
@@ -398,6 +406,11 @@
   }
   /** why a stock is not on a screen: the open base that misses by the fewest rules */
   function whyNot(r, sc) {
+    if (sc.combine) {
+      const rule = playedRule(), on = [], off = [];
+      for (const [k, v] of partsOf(sc)) { const st = stageOf(r, v, rule); if (st.length) on.push(`${k} (${st.map((x) => STAGE_NAME[x.stage]).join(", ")})`); else off.push(`${k}: ${whyNot(r, v)[0] || "not on this screen"}`); }
+      return off.length ? off : [`on ${on.join(" and ")}, but not at the same stage`];
+    }
     // rules about the stock itself (listing age, RS, moving averages, liquidity) come first: they fail whatever its bases
     const smRules = Object.fromEntries(Object.entries(sc.rules || {}).filter(([k]) => S.R.fields.sm.includes(k)));
     const stockWhy = failReasons({ ...r.SM }, { ...sc, rules: smRules });
@@ -430,13 +443,22 @@
 
   /** stage of one stock for one screen -> {stage, base|ep, M} or null */
   function stageOf(r, sc, rule) {
+    if (sc.combine) {
+      const parts = partsOf(sc), by = {};
+      for (const [k, v] of parts) for (const x of stageOf(r, v, rule)) (by[x.stage] = by[x.stage] || []).push({ ...x, from: k });
+      // "all": on every one of the screens at the same stage
+      return STAGES.filter((s) => by[s] && (sc.mode !== "all" || by[s].length === parts.length)).map((s) => ({ ...by[s][0], from: by[s].map((x) => x.from) }));
+    }
     const st = S.R.stages;
     let best = null;
+    const fits = [];
     for (const f of r.f) {
-      if (passes({ ...r.SM, ...f.M }, sc) && (!best || f.M.level < best.M.level)) best = f;
+      if (!passes({ ...r.SM, ...f.M }, sc)) continue;
+      fits.push(f);
+      if (!best || f.M.level < best.M.level) best = f;
     }
     const out = [];
-    if (best) out.push({ stage: "forming", base: best, M: best.M });
+    if (best) out.push({ stage: "forming", base: best, M: best.M, fits });
     const byDay = {};
     for (const e of r.e) {
       if (!passes({ ...e.SMb, ...e.M }, sc)) continue;
@@ -552,10 +574,53 @@
   const star = (sym) => `<button class="star ${wl().includes(sym) ? "on" : ""}" data-sym="${esc(sym)}" title="Watchlist">★</button>`;
 
   // ------------------------------------------------------------------ cards
+  const daysTo = (d) => Math.round((Date.parse(d) - Date.parse(todayIST())) / 864e5);        // calendar days from today; negative = past
+  const QTR = { "03": ["Q4", "Jan–Mar"], "06": ["Q1", "Apr–Jun"], "09": ["Q2", "Jul–Sep"], 12: ["Q3", "Oct–Dec"] };
+  const qOf = (p) => QTR[p.slice(5)] || ["", p];
+  /** last and next results day as of today: a "next" day that has passed since the last build counts as the last one */
+  function resOf(sym) {
+    const x = S.X.res[sym];
+    if (!x) return {};
+    if (x.n && daysTo(x.n) < 0) return { l: x.n, lp: x.np };
+    return x;
+  }
+  const indQ = (ind) => { const g = ind && S.X.ind[ind]; return g ? quadrant(g[0], g[1]) : null; };
+  const QUADS = { pow: ["Powering up", "strong and gaining"], turn: ["Turning up", "weak but improving"], cool: ["Cooling off", "strong but losing pace"], fall: ["Falling behind", "weak and getting weaker"] };
+  const indDot = (ind) => { const q = indQ(ind); return q ? `<i class="qd ${q}" data-tip="${esc(`${ind}: ${QUADS[q][0].toLowerCase()} (${QUADS[q][1]}). Industry RS ${Math.round(S.X.ind[ind][0])}, ${S.X.ind[ind][1] > 0 ? "+" : ""}${Math.round(S.X.ind[ind][1])} over the last month.`)}"></i>` : ""; };
+  const tvSym = (r) => `${r.ser ? "NSE" : "BSE"}:${r.s.replace(/[&-]/g, "_")}`;          // TradingView writes M&M as M_M
+  const tvLink = (r) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym(r))}`;
+  /** small labels about the company: results, newest filing, F&O, surveillance */
+  function factsHTML(r) {
+    const out = [];
+    const x = resOf(r.s);
+    if (x.n) {
+      const d = daysTo(x.n), [q, mon] = qOf(x.np);
+      out.push(`<span class="pill ${d <= 7 ? "amber" : ""}" data-tip="${esc(`The board meets on ${dMed(x.n)} to approve the ${mon} results.`)}">${q} results ${d === 0 ? "today" : d === 1 ? "tomorrow" : "due " + esc(dMin(x.n))}</span>`);
+    }
+    if (x.l) { const [q, mon] = qOf(x.lp); out.push(`<span class="pill" data-tip="${esc(`${mon} results came out on ${dMed(x.l)}.`)}">${q} results · ${esc(dMin(x.l))}</span>`); }
+    const a = (S.X.an[r.s] || [])[0];
+    if (a && daysTo(a[0]) >= -14) {
+      const cat = S.X.cats[a[1]];
+      const inner = `${esc(cat)} · ${esc(dMin(a[0]))}`, tip = esc(`Newest filing that matters: ${a[2]}. Click to open it.`);
+      out.push(/^https:\/\//.test(a[3]) ? `<a class="pill ${cat === "Red flags & legal" ? "red" : "blue"}" href="${esc(a[3])}" target="_blank" rel="noopener" data-tip="${tip}">${inner} ↗</a>` : `<span class="pill blue" data-tip="${tip}">${inner}</span>`);
+    }
+    if (S.fo.has(r.s)) out.push(`<span class="pill" data-tip="Has futures and options on NSE.">F&amp;O</span>`);
+    const sv = S.X.sv[r.s];
+    if (sv) out.push(`<span class="pill red" data-tip="${esc("Under exchange surveillance: " + sv.join(", ") + ". The exchange adds limits such as higher margins or trade-to-trade to such stocks.")}">${esc(sv[0])}${sv.length > 1 ? " +" + (sv.length - 1) : ""}</span>`);
+    return out.join("");
+  }
+
+  // the numbers under each card's chart; each user can choose which ones to see, or hide them all
+  const MEAS = [["bo", "Breakout day"], ["pivot"], ["ext", "Now vs pivot"], ["peak", "Peak since breakout"], ["vx", "Breakout volume"], ["baseWk"], ["baseDepth"], ["coil"], ["dry"], ["ud"], ["tcount"],
+    ["rs"], ["vs50"], ["vs200"], ["fromHigh"], ["mcap"], ["turn"], ["rv", "Relative volume"], ["band", "Price band"]];
+  const measures = () => { const m = store.get("measures", null) || {}; return { on: m.on !== false, off: Array.isArray(m.off) ? m.off : [] }; };
   function metricsHTML(r, x) {
+    const pref = measures();
+    if (!pref.on) return "";
     const M = x.M, SM = r.SM;
     const cells = [];
-    const c = (k, v, extra) => cells.push(`<div><span>${labOf(k)}${info(k, extra)}</span><b>${v}</b></div>`);
+    const put = (k, html) => { if (!pref.off.includes(k)) cells.push(html); };
+    const c = (k, v, extra) => put(k, `<div><span>${labOf(k)}${info(k, extra)}</span><b>${v}</b></div>`);
     if (x.stage === "forming") {
       c("pivot", inr(M.pivot)); c("ext", `<span class="${cls(M.ext)}">${pct(M.ext)}</span>`);
       c("baseWk", n2(M.baseWk, 1) + "w"); c("baseDepth", pct(M.baseDepth, 1, false));
@@ -563,11 +628,11 @@
       c("tcount", M.tcount ?? "—", tipOf("tcount") + (M.cons && x.base.cons ? " Depths: " + x.base.cons.map((d) => d + "%").join(" → ") : ""));
     } else {
       const e = x.ep;
-      cells.push(`<div><span>Breakout${info("", "The first close above the pivot of a base that passed the screen the day before.")}</span><b>${esc(dMin(e.bo))}</b></div>`);
+      put("bo", `<div><span>Breakout${info("", "The first close above the pivot of a base that passed the screen the day before.")}</span><b>${esc(dMin(e.bo))}</b></div>`);
       c("pivot", inr(e.pivot));
-      cells.push(`<div><span>From pivot${info("", "Today's close vs the pivot it broke out of.")}</span><b class="${cls(e.ext)}">${pct(e.ext)}</b></div>`);
-      cells.push(`<div><span>Peak${info("", "Highest high since the breakout, vs the pivot.")}</span><b>${pct(e.peak, 0)}</b></div>`);
-      cells.push(`<div><span>BO volume${info("", "Breakout-day volume ÷ the 20-day median volume.")}</span><b>${e.vx ? n2(e.vx, 1) + "×" : "—"}</b></div>`);
+      put("ext", `<div><span>From pivot${info("", "Today's close vs the pivot it broke out of.")}</span><b class="${cls(e.ext)}">${pct(e.ext)}</b></div>`);
+      put("peak", `<div><span>Peak${info("", "Highest high since the breakout, vs the pivot.")}</span><b>${pct(e.peak, 0)}</b></div>`);
+      put("vx", `<div><span>BO volume${info("", "Breakout-day volume ÷ the 20-day median volume.")}</span><b>${e.vx ? n2(e.vx, 1) + "×" : "—"}</b></div>`);
       c("baseWk", n2(M.baseWk, 1) + "w"); c("baseDepth", pct(M.baseDepth, 1, false)); c("coil", n2(M.coil));
     }
     c("rs", `${SM.rs ?? "—"} <small class="${cls(SM.rsMom)}">${SM.rsMom > 0 ? "+" : ""}${SM.rsMom ?? ""}</small>`);
@@ -575,9 +640,9 @@
     c("vs200", `<span class="${cls(SM.vs200)}">${pct(SM.vs200)}</span>`);
     c("fromHigh", pct(-SM.fromHigh, 1));
     c("mcap", crore(SM.mcap)); c("turn", SM.turn !== null ? "₹" + n2(SM.turn, SM.turn < 10 ? 2 : 0) + " cr" : "—");
-    cells.push(`<div><span>Rel vol${info("", "Today's volume ÷ the 20-day median volume.")}</span><b>${r.rv ? n2(r.rv, 1) + "×" : "—"}</b></div>`);
-    cells.push(`<div><span>Price band${info("", "NSE circuit band. T2T = trade-to-trade (BE series): no intraday squaring off.")}</span><b>${r.band ? esc(r.band) + (/^\d/.test(r.band) ? "%" : "") : "—"}${r.ser === "BE" ? " · T2T" : ""}</b></div>`);
-    return `<div class="metrics">${cells.join("")}</div>`;
+    put("rv", `<div><span>Rel vol${info("", "Today's volume ÷ the 20-day median volume.")}</span><b>${r.rv ? n2(r.rv, 1) + "×" : "—"}</b></div>`);
+    put("band", `<div><span>Price band${info("", "NSE circuit band. T2T = trade-to-trade (BE series): no intraday squaring off.")}</span><b>${r.band ? esc(r.band) + (/^\d/.test(r.band) ? "%" : "") : "—"}${r.ser === "BE" ? " · T2T" : ""}</b></div>`);
+    return cells.length ? `<div class="metrics">${cells.join("")}</div>` : "";
   }
 
   function cardHTML(x, scName, sc) {
@@ -585,6 +650,8 @@
     const lab = x.stage === "forming" ? x.base.label : x.ep.label;
     const eb = earlierBest(r, sc.abbr, playedRule(), x.stage === "forming" ? null : x.ep.bo);
     const tags = tagsOf(r, x).map(([c, t, tip]) => `<span class="pill ${c}" data-tip="${esc(tip)}">${esc(t)}</span>`).join("");
+    const more = (x.fits || []).length > 1 ? `<span class="pill green" data-tip="${esc("More than one open base passes this screen: " + x.fits.map((f) => `${f.label} under ${inr(f.M.pivot)}`).join("; ") + ". The card shows the outermost one.")}">${x.fits.length} bases match</span>` : "";
+    const from = x.from && x.from.length ? `<span class="pill" data-tip="The screens this stock is on at this stage">${esc(x.from.join(" + "))}</span>` : "";
     const playedNote = x.stage === "played" ? `<span class="pill" data-tip="${esc(STAGE_TIP.played)}">Played out: ${esc(x.why)}</span>` : "";
     return `<div class="card scard" data-sym="${esc(r.s)}" data-stage="${x.stage}">
       <div class="hd">
@@ -592,16 +659,16 @@
           <div class="row" style="gap:6px">${star(r.s)}<a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a>
             <span class="pill" data-tip="${esc(STAGE_TIP[x.stage])}" style="background:var(--${x.stage});color:var(--on-fill)">${STAGE_NAME[x.stage]}</span>
             <span class="pill green" data-tip="Pattern types this base matches · base number: the stock's breakouts of the last 12 months, counted in order · base length">${esc(lab)}</span></div>
-          <div class="nm" title="${esc(r.n)}">${esc(r.n)}${r.ind ? " · " + esc(r.ind) : ""}</div>
+          <div class="nm" title="${esc(r.n)}${r.ind ? " · " + esc(r.ind) : ""}">${indDot(r.ind)}${esc(r.n)}${r.ind ? " · " + esc(r.ind) : ""}</div>
         </div>
         ${pxHTML(r)}
       </div>
       <canvas data-chart="${esc(r.s)}"></canvas>
-      <div class="tags">${playedNote}${tags}</div>
+      <div class="tags">${from}${playedNote}${more}${tags}${factsHTML(r)}</div>
       ${metricsHTML(r, x)}
       <div class="ft">
         <span>${eb && eb.num ? `Earlier bases · <b class="${cls(eb.gain)}" data-tip="Best earlier ${esc(sc.abbr || "")} breakout: pivot → played-out close (or today's close if still live)">B${eb.num} ${eb.gain > 0 ? "+" : ""}${Math.round(eb.gain)}%</b>` : ""}</span>
-        <span><a href="#/stock/${encodeURIComponent(r.s)}">Details</a> · <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(r.s)}" target="_blank" rel="noopener">TradingView ↗</a> · <a href="https://in.investing.com/search/?q=${encodeURIComponent(r.s)}" target="_blank" rel="noopener" title="Opens Investing.com's search for this stock">Investing ↗</a></span>
+        <span><a href="#/stock/${encodeURIComponent(r.s)}">Details</a> · <a href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a> · <a href="https://in.investing.com/search/?q=${encodeURIComponent(r.s)}" target="_blank" rel="noopener" title="Opens Investing.com's search for this stock">Investing ↗</a></span>
       </div>
     </div>`;
   }
@@ -649,6 +716,74 @@
     rsmom: ["RS gaining fastest", (x) => -(x.r.SM.rsMom || -99)],
   };
 
+  // every filter of the Screens page: [what the chip says, does this stock pass]
+  const NEWS_DAYS = 14;
+  const RES_F = { due7: ["Results due in 7 days", (x) => !!x.n && daysTo(x.n) <= 7], due30: ["Results due in 30 days", (x) => !!x.n && daysTo(x.n) <= 30],
+    no7: ["No results due in 7 days", (x) => !(x.n && daysTo(x.n) <= 7)], out7: ["Results out in the last 7 days", (x) => !!x.l && daysTo(x.l) >= -7],
+    out30: ["Results out in the last 30 days", (x) => !!x.l && daysTo(x.l) >= -30], out60: ["Results out in the last 60 days", (x) => !!x.l && daysTo(x.l) >= -60] };
+  const NEWS_F = () => ({ any3: ["Any in the last 3 days", (a) => a.some((y) => daysTo(y[0]) >= -3)], any7: ["Any in the last 7 days", (a) => a.some((y) => daysTo(y[0]) >= -7)],
+    ...Object.fromEntries(S.X.cats.map((c, i) => ["c:" + c, [c, (a) => a.some((y) => y[1] === i && daysTo(y[0]) >= -NEWS_DAYS)]])) });
+  const SV_F = { none: ["Not under surveillance", (v) => !v.length], any: ["Under any surveillance", (v) => v.length > 0], ASM: ["ASM", (v) => v.some((y) => y.startsWith("ASM"))],
+    GSM: ["GSM", (v) => v.some((y) => y.startsWith("GSM"))], ESM: ["ESM", (v) => v.some((y) => y.startsWith("ESM"))], other: ["Insolvency or high pledge", (v) => v.some((y) => y === "Insolvency" || y === "High pledge")] };
+  const FILTERS = {
+    sec: [(v) => v, (r, v) => r.sec === v], ind: [(v) => v, (r, v) => r.ind === v], ix: [(v) => v, (r, v) => (r.ix || []).includes(v)],
+    rs: [(v) => `RS ${v} or more`, (r, v) => (r.SM.rs || 0) >= +v],
+    band: [(v) => (v === "No Band" ? "No price band" : `${v}% price band`), (r, v) => String(r.band || "") === v],
+    wl: [() => "In my watchlist", (r) => wl().includes(r.s)],
+    quad: [(v) => (QUADS[v] || [v])[0], (r, v) => quadrant(r.SM.rs, r.SM.rsMom) === v],
+    res: [(v) => (RES_F[v] || [v])[0], (r, v) => !RES_F[v] || RES_F[v][1](resOf(r.s))],
+    news: [(v) => `Filing: ${(NEWS_F()[v] || [v])[0]}`, (r, v) => { const f = NEWS_F()[v]; return !f || f[1](S.X.an[r.s] || []); }],
+    fo: [(v) => (v === "yes" ? "F&O stocks" : "Not in F&O"), (r, v) => S.fo.has(r.s) === (v === "yes")],
+    sv: [(v) => (SV_F[v] || [v])[0], (r, v) => !SV_F[v] || SV_F[v][1](S.X.sv[r.s] || [])],
+  };
+  const MORE_F = ["rs", "quad", "res", "news", "fo", "sv", "band"];
+  const activeF = (flt) => Object.keys(FILTERS).filter((k) => flt[k]);
+  const passF = (r, flt) => activeF(flt).every((k) => FILTERS[k][1](r, flt[k]));
+
+  // a small drop-down panel: <details class="menu">; one open at a time, closes on a click elsewhere or Escape
+  const closeMenus = (but) => $$("details.menu[open]").forEach((d) => { if (d !== but) d.open = false; });
+  document.addEventListener("click", (e) => closeMenus(e.target.closest && e.target.closest("details.menu")));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
+  document.addEventListener("toggle", (e) => {          // keep the panel inside the window
+    const d = e.target;
+    if (!d.matches || !d.matches("details.menu") || !d.open) return;
+    const box = $(".menu-box", d); box.style.left = "0px";
+    const over = box.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+    if (over > 0) box.style.left = -Math.min(over, d.getBoundingClientRect().left - 8) + "px";
+  }, true);
+
+  // ---- the list as a file, or on the clipboard
+  function listRows(items) {
+    const d = (v, n = 2) => (v === null || v === undefined || Number.isNaN(v) ? "" : +(+v).toFixed(n));
+    return items.map((x) => {
+      const r = x.r, e = x.ep || {}, M = x.M, z = resOf(r.s);
+      return { Symbol: r.s, Name: r.n, Exchange: r.ser ? "NSE" : "BSE", Stage: STAGE_NAME[x.stage], Base: x.stage === "forming" ? x.base.label : x.ep.label, Close: d(r.c), "1-day %": d(r.chg),
+        Pivot: d(x.stage === "forming" ? M.pivot : e.pivot), "Vs pivot %": d(x.stage === "forming" ? M.ext : e.ext), "Broke out on": e.bo || "", "Base weeks": d(M.baseWk, 1), "Depth %": d(M.baseDepth, 1),
+        Tightening: d(M.coil), "Volume dry-up": d(M.dry), "Up/down volume": d(M.ud), RS: d(r.SM.rs, 0), "RS change 1m": d(r.SM.rsMom, 0), "From 52w high %": d(-r.SM.fromHigh, 1),
+        "Market cap cr": d(r.SM.mcap, 0), "Turnover cr": d(r.SM.turn), "Relative volume": d(r.rv), Sector: r.sec || "", Industry: r.ind || "", "Last results": z.l || "", "Next results": z.n || "",
+        "F&O": S.fo.has(r.s) ? "Yes" : "No", Surveillance: (S.X.sv[r.s] || []).join("; ") };
+    });
+  }
+  function toCSV(rows) {
+    if (!rows.length) return "";
+    const cell = (v) => { let t = String(v ?? ""); if (typeof v === "string" && /^[=+@\-\t]/.test(t)) t = "'" + t; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const cols = Object.keys(rows[0]);
+    return [cols.map(cell).join(","), ...rows.map((r) => cols.map((k) => cell(r[k])).join(","))].join("\r\n");
+  }
+  function saveFile(name, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" }));      // the mark makes Excel read ₹ and names correctly
+    a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* no permission: the older way */ }
+    const x = Object.assign(document.createElement("textarea"), { value: t }); x.style.cssText = "position:fixed;opacity:0";
+    document.body.append(x); x.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* */ } x.remove();
+    return ok;
+  }
+
   function screensPage(slug, q) {
     const [name, sc] = screenBySlug(slug);
     const all = allScreens();
@@ -662,7 +797,11 @@
 
     const tabs = Object.entries(all).map(([k, v]) =>
       `<a class="tab ${k === name ? "on" : ""}" href="#/s/${v.slug}">${esc(k)}${v.preset ? "" : " ✎"}</a>`).join("") +
-      `<a class="tab" href="#/s/${sc.slug}?edit=new" title="Build your own screen">+ New screen</a>` + LIST_TABS();
+      `<a class="tab" href="#/s/${sc.slug}?edit=new" title="Build your own screen, combine screens, or add a ready-made one">+ New screen</a>` + LIST_TABS();
+    const lastFresh = res.fresh.filter((x) => x.ep.since === 0).length;
+    const opt = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${esc(k)}" ${k === String(v || "") ? "selected" : ""}>${esc(Array.isArray(t) ? t[0] : t)}</option>`).join("");
+    const pref = measures();
+    if (!S.scrQ || S.scrQ.slug !== sc.slug) S.scrQ = { slug: sc.slug, q: "" };       // the search box: kept while on this screen
     const rule = playedRule();
     const ruleText = [rule.below_pivot_pct ? `${rule.below_pivot_pct}% under pivot` : null, rule.below_ma ? `under ${rule.below_ma}-day` : null,
       rule.gain_pct ? `+${rule.gain_pct}% target` : null, rule.atr_trail_mult ? `${rule.atr_trail_mult}× ATR trail` : null].filter(Boolean).join(" or ") || "never";
@@ -679,20 +818,37 @@
       </div>
       <div id="editor"></div>
       <div class="stages">${STAGES.map((s) => `<div class="card stage ${s} ${s === stage ? "on" : ""}" data-s="${s}" data-tip="${esc(STAGE_TIP[s])}">
-          <div class="n">${res[s].length}</div><div class="l">${STAGE_NAME[s]}</div></div>`).join("")}</div>
+          <div class="n">${res[s].length}${s === "fresh" && lastFresh ? `<small>${lastFresh} last session</small>` : ""}</div><div class="l">${STAGE_NAME[s]}</div></div>`).join("")}</div>
       <div class="layout">
         <div>
-          <div class="toolbar">
+          <div class="toolbar tb-scr">
+            <input id="scr-q" type="search" placeholder="Find a stock in this screen…" value="${esc(S.scrQ.q)}" autocomplete="off" spellcheck="false">
             <label>Sort <select id="sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sort ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
             <label>Sector <select id="f-sec"><option value="">All</option>${sectors.map((s) => `<option ${s === flt.sec ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
             <label>Industry <select id="f-ind"><option value="">All</option>${inds.map((s) => `<option ${s === flt.ind ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
             <label>Index <select id="f-ix"><option value="">All</option>${(S.R.index_lists || []).map((s) => `<option ${s === flt.ix ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
-            <label>Min RS <input id="f-rs" type="number" min="1" max="99" style="width:60px" value="${flt.rs || ""}"></label>
-            <label>Band <select id="f-band"><option value="">Any</option>${["2", "5", "10", "20", "No Band"].map((b) => `<option value="${b}" ${b === flt.band ? "selected" : ""}>${b === "No Band" ? "No band" : b + "%"}</option>`).join("")}</select></label>
+            <button class="btn small ${S.moreF ? "on" : ""}" id="more-f" aria-expanded="${!!S.moreF}">More filters${MORE_F.some((k) => flt[k]) ? ` <b class="cnt">${MORE_F.filter((k) => flt[k]).length}</b>` : ""} ▾</button>
             <label><input type="checkbox" id="f-wl" ${flt.wl ? "checked" : ""}> Watchlist</label>
             <label data-tip="When does a breakout count as played out? Applies to every screen.">Played out <button class="btn small" id="played-btn">${esc(ruleText)}</button></label>
             <label>Chart <select id="bars">${[[63, "3M"], [126, "6M"], [190, "9M"], [252, "1Y"], [500, "2Y"]].map(([b, t]) => `<option value="${b}" ${b === (S.chartBars || 190) ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+            <details class="menu" id="meas"><summary class="btn small">Measures ${pref.on ? "" : "off "}▾</summary><div class="menu-box">
+              <label class="big"><input type="checkbox" id="meas-on" ${pref.on ? "checked" : ""}> Show measures under the charts</label>
+              <div class="menu-grid">${MEAS.map(([k, t]) => `<label><input type="checkbox" data-m="${k}" ${pref.off.includes(k) ? "" : "checked"}> ${esc(t || labOf(k))}</label>`).join("")}</div>
+              <p class="muted tiny">Applies to every stock card. Breakout measures show only after a breakout.</p></div></details>
+            <details class="menu" id="dl"><summary class="btn small">Download ▾</summary><div class="menu-box narrow">
+              <button data-d="csv">Download as CSV (Excel)</button><button data-d="sym">Copy the symbols</button><button data-d="tv">Copy for a TradingView watchlist</button>
+              <p class="muted tiny" id="dl-msg">The stocks shown below, in this order.</p></div></details>
           </div>
+          <div class="toolbar tb-scr f-more" id="f-more" ${S.moreF ? "" : "hidden"}>
+            <label>Min RS <input id="f-rs" type="number" min="1" max="99" style="width:60px" value="${flt.rs || ""}"></label>
+            <label data-tip="The stock's strength (RS) and whether it is rising or falling over the last month.">Strength <select id="f-quad"><option value="">Any</option>${opt(QUADS, flt.quad)}</select></label>
+            <label data-tip="From the board-meeting notices and filings companies send to NSE. A next date shows once the company announces it; companies that file only at BSE have none.">Results <select id="f-res"><option value="">Any</option>${opt(RES_F, flt.res)}</select></label>
+            <label data-tip="Companies' filings with NSE that matter, without routine paperwork. A category means the last ${NEWS_DAYS} days.">Filings <select id="f-news"><option value="">Any</option>${opt(NEWS_F(), flt.news)}</select></label>
+            <label data-tip="Stocks with futures and options on NSE.">F&amp;O <select id="f-fo"><option value="">Any</option>${opt({ yes: "Only F&O", no: "Not in F&O" }, flt.fo)}</select></label>
+            <label data-tip="NSE's daily surveillance file: GSM, ASM, ESM, insolvency and high promoter pledge.">Surveillance <select id="f-sv"><option value="">Any</option>${opt(SV_F, flt.sv)}</select></label>
+            <label>Band <select id="f-band"><option value="">Any</option>${["2", "5", "10", "20", "No Band"].map((b) => `<option value="${b}" ${b === flt.band ? "selected" : ""}>${b === "No Band" ? "No band" : b + "%"}</option>`).join("")}</select></label>
+          </div>
+          <div class="chips" id="chips"></div>
           <div id="played-box"></div>
           <div id="list"></div>
         </div>
@@ -715,38 +871,58 @@
     }
 
     // filtering + sorting
-    let items = res[stage].filter((x) => {
-      const r = x.r;
-      if (flt.sec && r.sec !== flt.sec) return false;
-      if (flt.ind && r.ind !== flt.ind) return false;
-      if (flt.ix && !(r.ix || []).includes(flt.ix)) return false;
-      if (flt.rs && (r.SM.rs || 0) < +flt.rs) return false;
-      if (flt.band && String(r.band || "") !== flt.band) return false;
-      if (flt.wl && !wl().includes(r.s)) return false;
-      return true;
-    });
     const key = (SORTS[sort] || SORTS.pivot)[1];
-    items.sort((a, b) => key(a) - key(b));
-    try { sessionStorage.setItem("bp_walk", JSON.stringify({ name: `${name} · ${STAGE_NAME[stage]}`, syms: items.map((x) => x.r.s) })); } catch (e) { /* */ }
+    const filtered = res[stage].filter((x) => passF(x.r, flt)).sort((a, b) => key(a) - key(b));
+    let items = filtered;
     const pivotOf = (sym) => { const x = items.find((y) => y.r.s === sym); return x ? (x.stage === "forming" ? x.M.pivot : x.ep.pivot) : null; };
-
     const list = $("#list");
-    if (view === "list") renderList(list, items);
-    else if (view === "breakup") renderBreakup(list, res);
-    else {
+    const hit = (r, t) => r.s.includes(t) || String(r.n).toUpperCase().includes(t);
+    const drawChips = (t) => {
+      const on = activeF(flt);
+      const n = items.length, all_ = res[stage].length;
+      const other = t && !n ? STAGES.filter((s) => s !== stage).map((s) => [s, res[s].filter((x) => hit(x.r, t))]).filter(([, l]) => l.length) : [];
+      $("#chips").innerHTML = (view === "breakup" ? "" : `<span class="muted tiny">${n === all_ ? `${n} ${n === 1 ? "stock" : "stocks"}` : `<b>${n}</b> of ${all_} shown`}</span>`) +
+        on.map((k) => `<button class="chip" data-k="${k}" title="Remove this filter">${esc(FILTERS[k][0](flt[k]))} ×</button>`).join("") +
+        (on.length > 1 ? `<button class="chip clear" data-k="*">Clear all</button>` : "") +
+        other.map(([s, l]) => `<a class="chip" href="#/s/${sc.slug}?stage=${s}">${esc(l.slice(0, 3).map((x) => x.r.s).join(", "))}${l.length > 3 ? "…" : ""} ${l.length > 1 ? "are" : "is"} in ${STAGE_NAME[s]} →</a>`).join("");
+      $$("#chips [data-k]").forEach((c) => (c.onclick = () => { if (c.dataset.k === "*") store.set("filters", {}); else { const f = store.get("filters", {}); delete f[c.dataset.k]; store.set("filters", f); } rerender(); }));
+      $$("#chips a").forEach((c) => (c.onclick = () => { const s = new URLSearchParams(c.getAttribute("href").split("?")[1]).get("stage"); store.set("stage", s); }));
+    };
+    /** why a searched stock isn't in the list */
+    const missing = (t) => {
+      const cand = S.bySym[t] || S.rows.find((r) => hit(r, t));
+      if (!cand) return `<p class="muted">No stock here matches “${esc(S.scrQ.q)}”.</p>`;
+      const link = `<a href="#/stock/${encodeURIComponent(cand.s)}"><b>${esc(cand.s)}</b></a>`;
+      if (res[stage].some((x) => x.r === cand)) return `<p class="muted">${link} is in ${STAGE_NAME[stage]}, but your filters hide it.</p>`;
+      if (STAGES.some((s) => res[s].some((x) => x.r === cand))) return `<p class="muted">${link} is not in ${STAGE_NAME[stage]}. See the link above for where it is.</p>`;
+      const why = whyNot(cand, sc);
+      return `<p class="muted">${link} is not on this screen today${why.length ? `: ${esc(why.slice(0, 3).join("; "))}.` : "."}</p>`;
+    };
+    const drawList = () => {
+      const t = S.scrQ.q.trim().toUpperCase();
+      items = t ? filtered.filter((x) => hit(x.r, t)) : filtered;
+      try { sessionStorage.setItem("bp_walk", JSON.stringify({ name: `${name} · ${STAGE_NAME[stage]}`, syms: items.map((x) => x.r.s) })); } catch (e) { /* */ }
+      drawChips(t);
+      if (view === "breakup") { renderBreakup(list, res); return; }
+      if (!items.length) { list.innerHTML = t ? missing(t) : `<p class="muted">Nothing here${activeF(flt).length ? " with these filters" : " today"}.</p>`; return; }
+      if (view === "list") { renderList(list, items); return; }
       let shown = 0;
       const PAGE = 24;
+      const where = [sc.slug, stage, sort, JSON.stringify(flt), t].join("|");      // Back, or a change of measures, keeps the cards you had loaded
+      const keep = S.scrShown && S.scrShown.where === where ? S.scrShown.n : PAGE;
       list.innerHTML = `<div class="cards" id="cards"></div><div class="more"></div>`;
-      const more = () => {
-        const chunk = items.slice(shown, shown + PAGE).map((x) => cardHTML(x, name, sc)).join("");
+      const more = (_, n = PAGE) => {
+        const chunk = items.slice(shown, shown + n).map((x) => cardHTML(x, name, sc)).join("");
         $("#cards").insertAdjacentHTML("beforeend", chunk);
-        shown += PAGE;
-        $(".more", list).innerHTML = shown < items.length ? `<button class="btn" id="more">Show more (${items.length - shown})</button>` : (items.length ? "" : `<p class="muted">Nothing here with these filters.</p>`);
+        shown += n;
+        S.scrShown = { where, n: shown };
+        $(".more", list).innerHTML = shown < items.length ? `<button class="btn" id="more">Show more (${items.length - shown})</button>` : "";
         const mb = $("#more"); if (mb) mb.onclick = more;
         observeCharts(list, pivotOf);
       };
-      more();
-    }
+      more(null, keep);
+    };
+    drawList();
 
     // events
     $$(".stage").forEach((el) => (el.onclick = () => { store.set("stage", el.dataset.s); go(`#/s/${sc.slug}?stage=${el.dataset.s}`); }));
@@ -759,24 +935,43 @@
     $("#f-rs").onchange = (e) => setF("rs", e.target.value);
     $("#f-band").onchange = (e) => setF("band", e.target.value);
     $("#f-wl").onchange = (e) => setF("wl", e.target.checked);
+    for (const k of ["quad", "res", "news", "fo", "sv"]) $("#f-" + k).onchange = (e) => setF(k, e.target.value);
+    $("#more-f").onclick = () => { S.moreF = !S.moreF; $("#f-more").hidden = !S.moreF; $("#more-f").classList.toggle("on", S.moreF); $("#more-f").setAttribute("aria-expanded", S.moreF); };
+    let tq = null;
+    $("#scr-q").oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { S.scrQ.q = e.target.value; if (list.isConnected) drawList(); }, 150); };
+    const setM = () => {
+      const off = $$("#meas [data-m]").filter((c) => !c.checked).map((c) => c.dataset.m);
+      store.set("measures", { on: $("#meas-on").checked, off });
+      $("#meas summary").textContent = `Measures ${$("#meas-on").checked ? "" : "off "}▾`;
+      if (view === "cards") drawList();
+    };
+    $$("#meas input").forEach((c) => (c.onchange = setM));
+    $$("#dl button").forEach((b) => (b.onclick = async () => {
+      const say = (t) => { const m = $("#dl-msg"); if (m) m.textContent = t; };
+      if (!items.length) return say("The list is empty.");
+      if (b.dataset.d === "csv") { const f = `${sc.slug}-${stage}-${S.R.asof}.csv`; saveFile(f, toCSV(listRows(items))); return say(`Saved ${items.length} stocks as ${f}`); }
+      const ok = await copyText(items.map((x) => (b.dataset.d === "tv" ? tvSym(x.r) : x.r.s)).join(b.dataset.d === "tv" ? "," : "\n"));
+      say(ok ? `Copied ${items.length} symbols${b.dataset.d === "tv" ? ". Paste them into “Add symbol” in TradingView" : ""}` : "Your browser didn't allow copying");
+    }));
     $("#bars").onchange = (e) => { S.chartBars = +e.target.value; rerender(); };
     $("#played-btn").onclick = () => playedEditor($("#played-box"));
     $("#edit-btn").onclick = () => screenEditor($("#editor"), name, sc);
-    if (q.get("edit")) screenEditor($("#editor"), q.get("edit") === "new" ? "" : name, q.get("edit") === "new" ? { rules: { ...sc.rules }, blurb: "" } : sc, true);
+    if (q.get("edit")) screenEditor($("#editor"), q.get("edit") === "new" ? "" : name, q.get("edit") === "new" ? { rules: { ...(sc.rules || {}) }, blurb: "" } : sc, true);
   }
 
   function renderList(el, items) {
     const cols = [["s", "Stock"], ["stage", "Stage"], ["lab", "Base"], ["c", "Price"], ["chg", "1d %"], ["pivot", "Pivot"], ["ext", "vs pivot"],
-      ["baseWk", "Weeks"], ["baseDepth", "Depth"], ["coil", "Tight."], ["dry", "Dry"], ["rs", "RS"], ["rsMom", "ΔRS"], ["mcap", "Mcap cr"], ["ind", "Industry"]];
+      ["baseWk", "Weeks"], ["baseDepth", "Depth"], ["coil", "Tight."], ["dry", "Dry"], ["rs", "RS"], ["rsMom", "ΔRS"], ["mcap", "Mcap cr"], ["res", "Results"], ["ind", "Industry"]];
     const rows = items.map((x) => ({
       s: x.r.s, stage: STAGE_NAME[x.stage], lab: x.stage === "forming" ? x.base.label : x.ep.label, c: x.r.c, chg: x.r.chg,
       pivot: x.stage === "forming" ? x.M.pivot : x.ep.pivot, ext: x.stage === "forming" ? x.M.ext : x.ep.ext, baseWk: x.M.baseWk,
-      baseDepth: x.M.baseDepth, coil: x.M.coil, dry: x.M.dry, rs: x.r.SM.rs, rsMom: x.r.SM.rsMom, mcap: x.r.SM.mcap, ind: x.r.ind || "",
+      baseDepth: x.M.baseDepth, coil: x.M.coil, dry: x.M.dry, rs: x.r.SM.rs, rsMom: x.r.SM.rsMom, mcap: x.r.SM.mcap, res: resOf(x.r.s).n || resOf(x.r.s).l || "", ind: x.r.ind || "",
     }));
     sortableTable(el, cols, rows, (k, v, row) => {
       if (k === "s") return `${star(v)} <a href="#/stock/${encodeURIComponent(v)}">${esc(v)}</a>`;
       if (k === "chg" || k === "ext") return `<span class="${cls(v)}">${pct(v)}</span>`;
       if (k === "c" || k === "pivot") return n2(v);
+      if (k === "res") return v ? `${daysTo(v) >= 0 ? "due " : ""}${esc(dMin(v))}` : "—";
       if (k === "mcap") return v ? Math.round(v).toLocaleString("en-IN") : "—";
       if (typeof v === "number") return n2(v, k === "rs" || k === "rsMom" ? 0 : 2);
       return esc(v);
@@ -928,11 +1123,96 @@
   const EDIT_FIELDS = ["baseWk", "baseDepth", "coil", "dry", "ud", "net", "ext", "level", "overhead", "squats", "shakeouts", "dryDepth", "tcount", "tdecr", "tlast",
     "rs", "rsMom", "vs50", "vs150", "vs200", "fromHigh", "aboveLow", "fromAth", "mcap", "turn", "listedWk", "tt", "vol1050", "atr1050", "ud50", "price"];
 
+  // ready-made screens to add with one click (they become your own screens, free to edit)
+  const LIBRARY = [
+    ["Tight and dry", "Range and volume have both shrunk: the quiet just before a move.", { coil: [null, 0.6], dry: [null, 0.6], baseWk: [3, null], baseDepth: [null, 35], rs: [60, null] }],
+    ["Leaders near the pivot", "Top-tenth strength, sitting within 5% of the pivot.", { rs: [90, null], ext: [-5, null], baseWk: [3, null], vs50: [0, null] }],
+    ["First to turn", "Strength jumped in the last month while the base is still open.", { rsMom: [15, null], rs: [50, null], baseWk: [5, null], vs50: [0, null] }],
+    ["Shakeout and back", "Dipped under the base's low, scared holders out, then closed back above it.", { shakeouts: [1, null], rs: [70, null], ext: [-8, null], coil: [null, 0.8], vs200: [0, null] }],
+    ["Big companies, clean bases", "Market cap of ₹20,000 crore or more, a shallow base and a rising trend.", { mcap: [20000, null], baseWk: [5, null], baseDepth: [null, 20], vs200: [0, null] }],
+    ["Long quiet bases", "Half a year or longer sideways, now tightening.", { baseWk: [26, null], coil: [null, 0.8], baseDepth: [null, 40], vs200: [0, null] }],
+    ["Buyers in control", "Up-day volume clearly beats down-day volume inside the base.", { ud: [1.5, null], baseWk: [4, null], rs: [60, null], baseDepth: [null, 35] }],
+    ["At the all-time high", "The base started at the highest price ever, so nobody above is waiting to sell.", { level: [1, 1], ext: [-10, null], baseWk: [4, null], rs: [70, null] }],
+  ].map(([n, blurb, rules]) => ({ n, blurb, rules, ignore_history_floor: false }));
+
   function screenEditor(box, name, sc, isNew) {
     if (box.innerHTML && !isNew) { box.innerHTML = ""; return; }
+    // leaving the editor: a reload must not open it again
+    const leave = () => { box.innerHTML = ""; if (/[?&]edit=/.test(location.hash)) history.replaceState(null, "", location.hash.split("?")[0]); };
+    const nameOk = (nm, input) => {
+      if (!nm) { input.focus(); return false; }
+      if (S.R.screens[nm]) { alert("That name is a built-in screen — pick another."); return false; }
+      const same = Object.keys(store.get("screens", {})).find((k) => k !== name && (k === nm || slugify(k) === slugify(nm)));
+      if (same) { alert(`You already have a screen called “${same}” — pick another name.`); return false; }
+      if (!slugify(nm)) { alert("Use at least one letter or number in the name."); return false; }
+      return true;
+    };
+    const editing = !!name && !sc.preset;
+    const save = (nm, v) => {
+      const all = store.get("screens", {});
+      if (editing && name !== nm) {
+        delete all[name];
+        for (const o of Object.values(all)) if (o.combine) o.combine = o.combine.map((k) => (k === name ? nm : k));      // screens made of this one follow the new name
+      }
+      all[nm] = v;
+      store.set("screens", all);
+      const h = "#/s/c-" + slugify(nm);
+      if (location.hash === h) rerender(); else go(h);
+    };
+    const remove = () => {
+      const all = store.get("screens", {});
+      const used = Object.entries(all).filter(([, o]) => (o.combine || []).includes(name)).map(([k]) => k);
+      if (used.length && !confirm(`“${name}” is part of ${used.map((k) => `“${k}”`).join(", ")}. Delete it anyway?`)) return;
+      delete all[name];
+      store.set("screens", all); go("#/s");
+    };
+    const modes = !name ? `<div class="seg" id="se-mode">${[["rules", "Set the rules"], ["combine", "Combine screens"], ["library", "Ready-made"]].map(([k, t]) => `<button data-k="${k}">${t}</button>`).join("")}</div>` : "";
+    const wireModes = (on) => $$("#se-mode button").forEach((b) => { b.classList.toggle("on", b.dataset.k === on); b.onclick = () => ({ rules: draw, combine: drawCombine, library: drawLibrary })[b.dataset.k](); });
+    const count = (v) => { const c = computeScreen(v); return STAGES.map((s) => `${c[s].length} ${STAGE_NAME[s].toLowerCase()}`).join(" · "); };
+
+    const drawCombine = () => {
+      const pool = Object.entries(allScreens()).filter(([k, v]) => !v.combine && k !== name);
+      const pick = new Set((sc.combine || []).filter((k) => pool.some(([p]) => p === k)));
+      let mode = sc.mode === "all" ? "all" : "any";
+      box.innerHTML = `<div class="card editor">${modes}
+        <div class="row"><b>${editing ? "Edit: " + esc(name) : "Combine screens"}</b><input type="text" id="se-name" placeholder="Screen name" value="${esc(editing ? name : "")}"></div>
+        <p class="muted tiny">Pick two or more screens and see their stocks as one list.</p>
+        <div class="pick">${pool.map(([k]) => `<label><input type="checkbox" value="${esc(k)}" ${pick.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
+        <div class="row" style="margin-top:10px"><span>Show stocks on</span><div class="seg" id="se-any">${[["any", "any of them"], ["all", "all of them"]].map(([k, t]) => `<button data-k="${k}">${t}</button>`).join("")}</div>
+          <span class="muted tiny" id="se-count"></span></div>
+        <div class="row" style="margin-top:10px"><span style="flex:1"></span><button class="btn" id="se-cancel">Close</button>
+          ${editing ? `<button class="btn" id="se-del">Delete screen</button>` : ""}<button class="btn primary" id="se-save">Save screen</button></div></div>`;
+      const upd = () => {
+        $$("#se-any button").forEach((b) => b.classList.toggle("on", b.dataset.k === mode));
+        $("#se-count").textContent = pick.size < 2 ? "Pick at least two screens" : count({ combine: [...pick], mode });
+        $("#se-save").disabled = pick.size < 2;
+      };
+      $$(".pick input", box).forEach((c) => (c.onchange = () => { if (c.checked) pick.add(c.value); else pick.delete(c.value); upd(); }));
+      $$("#se-any button").forEach((b) => (b.onclick = () => { mode = b.dataset.k; upd(); }));
+      $("#se-cancel").onclick = leave;
+      if (editing) $("#se-del").onclick = remove;
+      $("#se-save").onclick = () => {
+        const nm = $("#se-name").value.trim() || [...pick].join(mode === "all" ? " + " : " or ");
+        if (!nameOk(nm, $("#se-name"))) return;
+        save(nm, { blurb: `Stocks on ${mode === "all" ? "all" : "any"} of: ${[...pick].join(", ")}${mode === "all" ? ", at the same stage" : ""}.`, combine: [...pick], mode, rules: {} });
+      };
+      wireModes("combine"); upd();
+    };
+
+    const drawLibrary = () => {
+      const mine = store.get("screens", {});
+      box.innerHTML = `<div class="card editor">${modes}
+        <div class="row"><b>Ready-made screens</b><span class="muted tiny">Add one and it becomes your own screen: change its rules or delete it any time.</span><span style="flex:1"></span><button class="btn" id="se-cancel">Close</button></div>
+        <div class="lib">${LIBRARY.map((l, i) => `<div class="lib-i"><b>${esc(l.n)}</b><p>${esc(l.blurb)}</p><p class="muted tiny">${esc(count(l))}</p>
+          ${mine[l.n] ? `<a class="btn small" href="#/s/c-${slugify(l.n)}">Added · open it</a>` : `<button class="btn small" data-i="${i}">Add this screen</button>`}</div>`).join("")}</div></div>`;
+      $("#se-cancel").onclick = leave;
+      $$(".lib [data-i]", box).forEach((b) => (b.onclick = () => { const l = LIBRARY[+b.dataset.i]; if (nameOk(l.n, b)) save(l.n, { blurb: l.blurb, rules: JSON.parse(JSON.stringify(l.rules)), ignore_history_floor: l.ignore_history_floor }); }));
+      wireModes("library");
+    };
+    if (sc.combine) { drawCombine(); return; }
     const rules = { ...(sc.rules || {}) };
     const draw = () => {
-      box.innerHTML = `<div class="card editor">
+      box.innerHTML = `<div class="card editor">${modes}
         <div class="row"><b>${isNew || !name ? "New screen" : sc.preset ? "Copy & edit: " + esc(name) : "Edit: " + esc(name)}</b>
           <input type="text" id="se-name" placeholder="Screen name" value="${esc(sc.preset || isNew ? "" : name)}">
           <input type="text" id="se-blurb" placeholder="Description (optional)" style="flex:1" value="${esc(sc.preset ? "" : sc.blurb || "")}"></div>
@@ -952,21 +1232,17 @@
         rules[k] = [...rules[k]]; rules[k][side] = v;
       }));
       $("#se-add").onchange = (e) => { if (e.target.value) { rules[e.target.value] = [null, null]; draw(); } };
-      $("#se-cancel").onclick = () => (box.innerHTML = "");
+      $("#se-cancel").onclick = leave;
       const del = $("#se-del");
-      if (del) del.onclick = () => { const all = store.get("screens", {}); delete all[name]; store.set("screens", all); go("#/s"); };
+      if (del) del.onclick = remove;
       $("#se-save").onclick = () => {
         const nm = $("#se-name").value.trim();
-        if (!nm) { $("#se-name").focus(); return; }
-        if (S.R.screens[nm]) { alert("That name is a built-in screen — pick another."); return; }
+        if (!nameOk(nm, $("#se-name"))) return;
         const clean = {};
         for (const [k, v] of Object.entries(rules)) if (v[0] !== null || v[1] !== null) clean[k] = v;
-        const all = store.get("screens", {});
-        if (name && !sc.preset && name !== nm) delete all[name];
-        all[nm] = { blurb: $("#se-blurb").value.trim(), rules: clean, ignore_history_floor: $("#se-ipo").checked };
-        store.set("screens", all);
-        go("#/s/c-" + slugify(nm));
+        save(nm, { blurb: $("#se-blurb").value.trim(), rules: clean, ignore_history_floor: $("#se-ipo").checked });
       };
+      wireModes("rules");
     };
     draw();
   }
@@ -1017,7 +1293,8 @@
           <a class="pill" href="#/price-alerts?s=${encodeURIComponent(r.s)}" title="Get told when the price reaches a level">🔔 Price alert${(store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length || "") && " (" + store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length + ")"}</a>
           <button class="pill sp-notes" id="notes-btn">${notes[r.s] ? "Notes ✎" : "Notes"}</button>
           ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${/^\d/.test(r.band) ? `${esc(r.band)}%${r.ser === "BE" ? " · T2T" : ""} band` : "No price band"}</span>` : ""}</div>
-        <div class="muted">${esc(r.sec || "")}${r.ind ? " · " + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div></div>
+        <div class="muted">${esc(r.sec || "")}${r.ind ? " · " + indDot(r.ind) + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div>
+        <div class="tags sp-facts">${factsHTML(r)}</div></div>
         <div class="sp-price">${(() => { const lq = liveQ(r.s); return lq ? `<b style="font-size:22px">${inr(lq[3])}</b> <span class="${cls(lq[5])}">(${pct(lq[5], 2)})</span>
           <div class="tiny"><span class="mk-dot ${marketIsOpen() ? "on" : ""}"></span>${marketIsOpen() ? "Live" : "Last"} · ${esc(S.live.t.slice(11))} IST, delayed · H ${n2(lq[1])} L ${n2(lq[2])}</div>
           <div class="muted tiny">${esc(dMin(S.R.asof))} close ${inr(r.c)} (${pct(r.chg, 2)}) · mcap ${crore(SM.mcap)}</div>` : `<b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">(${pct(r.chg, 2)})</span>
@@ -1040,7 +1317,7 @@
         <label class="tiny"><input type="checkbox" id="bss" checked> Bases</label><label class="tiny"><input type="checkbox" id="cons" checked> Contractions</label><label class="tiny"><input type="checkbox" id="logs"> Log</label>
         <span class="tiny muted"><span style="color:var(--squat)">○</span> squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout</span>
         <span style="flex:1"></span>
-        <a class="btn small" href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(r.s)}" target="_blank" rel="noopener">TradingView ↗</a>
+        <a class="btn small" href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a>
         <a class="btn small" href="https://in.investing.com/search/?q=${encodeURIComponent(r.s)}" target="_blank" rel="noopener" title="Opens Investing.com's search for this stock">Investing ↗</a>
         <a class="btn small" href="https://www.screener.in/company/${encodeURIComponent(r.s)}/" target="_blank" rel="noopener">Screener.in ↗</a>
       </div>
@@ -1586,7 +1863,7 @@
       if (f) { x = { stage: "forming", base: f, M: f.M }; sc = { abbr: null }; scName = ""; }
     }
     if (x) return cardHTML({ r, ...x }, scName, sc);
-    return `<div class="card scard"><div class="hd"><div>${star(r.s)} <a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a><div class="nm">${esc(r.n)}</div></div>${pxHTML(r)}</div><canvas data-chart="${esc(r.s)}"></canvas><p class="muted tiny">No open base right now — at a new high or extended.</p></div>`;
+    return `<div class="card scard"><div class="hd"><div>${star(r.s)} <a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a><div class="nm">${esc(r.n)}</div></div>${pxHTML(r)}</div><canvas data-chart="${esc(r.s)}"></canvas><p class="muted tiny">No open base right now — at a new high or extended.</p><div class="tags">${factsHTML(r)}</div></div>`;
   }
 
   function watchlistPage() {
@@ -2198,7 +2475,7 @@
         <li><b>Failed poke</b> (red dot): closed above the base's highest close, never cleared its highest high, and closed back inside within 10 sessions.</li>
         <li><b>Shakeout</b> (blue dot under the candle): undercut the base's low, closed back above it, and was never closed under again.</li>
         <li><b>HVQ / HVY / HVE</b>: the highest volume of the quarter / the year / ever.</li></ul>
-      <h3>Every screen's rules</h3>${Object.entries(scr).map(([k, v]) => `<p><b>${esc(k)}</b> — ${esc(v.blurb || "")}<br><span class="muted tiny">${esc(ruleTxt(v.rules))}</span></p>`).join("")}
+      <h3>Every screen's rules</h3>${Object.entries(scr).map(([k, v]) => `<p><b>${esc(k)}</b> — ${esc(v.blurb || "")}<br><span class="muted tiny">${esc(v.combine ? `${v.mode === "all" ? "On all of" : "On any of"}: ${v.combine.join(", ")}` : ruleTxt(v.rules || {}))}</span></p>`).join("")}
       <p>Every screen also needs the liquidity floor: market cap ≥ ₹${U.min_mcap_cr} cr, median daily turnover ≥ ₹${U.min_turnover_cr} cr and price ≥ ₹${U.min_price}. A rule is checked on the value as shown (a tightening of 0.904 shows as 0.90× and passes "≤ 0.90"). Build your own screens with <b>+ New screen</b>.</p>
       <h3>RS rating</h3><p>Each stock's 3, 6, 9 and 12-month returns are weighted 40/20/20/20 and ranked against every NSE stock that day, from 1 (weakest) to 99 (strongest).</p>
       <h3>Alerts, watchlist and users</h3><ul>
