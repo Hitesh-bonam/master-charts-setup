@@ -23,3 +23,38 @@ def test_after_the_daily_update_the_day_before_is_used():
 
 def test_no_close_anywhere():
     assert change_pct(10.0, "2026-12-23", [("2026-12-23", 10.0)], None, "2026-12-22") is None
+
+
+def test_quotes_waits_and_asks_again_when_yahoo_refuses(monkeypatch):
+    import pandas as pd
+    from scanner import live
+    asked, slept = [], []
+
+    class YF:
+        @staticmethod
+        def download(part, **k):
+            asked.append(list(part))
+            ok = part if len(asked) != 2 else part[:5]                    # the second batch is refused after five
+            ix = pd.to_datetime(["2026-12-22", "2026-12-23"])
+            return {t: pd.DataFrame({"Open": 10.0, "High": 11.0, "Low": 9.0, "Close": [10.0, 11.0], "Volume": 5}, index=ix) for t in ok}
+    monkeypatch.setattr(live, "_setup_yf", lambda: YF)
+    monkeypatch.setattr(live.time, "sleep", slept.append)
+    tk = {f"S{i}.NS": f"S{i}" for i in range(60)} | {"^NSEI": "^NSEI"}
+    day, q = live.quotes(tk, {}, "2026-12-22", batch=30, waits=(1, 2))
+    assert day == "2026-12-23" and len(q) == 61 and slept == [1]
+    assert asked[0][0] == "^NSEI"                                         # indices first
+    assert not set(asked[-1]) & set(asked[0])                             # only the missing ones again
+
+
+def test_quotes_gives_up_after_the_last_wait(monkeypatch):
+    from scanner import live
+    slept = []
+
+    class YF:
+        @staticmethod
+        def download(part, **k):
+            raise RuntimeError("Too Many Requests")
+    monkeypatch.setattr(live, "_setup_yf", lambda: YF)
+    monkeypatch.setattr(live.time, "sleep", slept.append)
+    day, q = live.quotes({f"S{i}.NS": f"S{i}" for i in range(40)}, {}, "2026-12-22", batch=40, waits=(1, 2))
+    assert (day, q, slept) == (None, {}, [1, 2])

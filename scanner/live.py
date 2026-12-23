@@ -15,6 +15,7 @@ import argparse
 import json
 import logging
 import sys
+import time
 import urllib.request
 from datetime import datetime, time as dtime
 from pathlib import Path
@@ -71,18 +72,23 @@ def change_pct(last: float, day: str, bars: list[tuple[str, float]], close: floa
     return ours
 
 
-def quotes(tk_map: dict[str, str], closes: dict[str, float], asof: str, batch: int = 250) -> tuple[str | None, dict]:
+def quotes(tk_map: dict[str, str], closes: dict[str, float], asof: str, batch: int = 250,
+           waits: tuple = (60, 90, 120)) -> tuple[str | None, dict]:
+    """Yahoo allows about 1,250 quotes in one go, then answers "too many requests, try after a while". So the
+    indices go first, and when a batch comes back short we wait as asked, then ask only for what is missing."""
     yf = _setup_yf()
     q, days = {}, set()
-    tks = list(tk_map)
-    for i in range(0, len(tks), batch):
+    tks = sorted(tk_map, key=lambda t: t not in INDICES)
+    waits, i = list(waits), 0
+    while i < len(tks):
         part = tks[i:i + batch]
+        i += batch
         try:
             raw = yf.download(part, period="5d", interval="1d", auto_adjust=False, actions=False, progress=False,
                               threads=True, group_by="ticker", timeout=30)
         except Exception as exc:  # one bad batch should not stop the rest
-            log.warning("batch %d failed: %s", i // batch + 1, exc)
-            continue
+            log.warning("a batch failed: %s", exc)
+            raw = {}
         for tk in part:
             try:
                 sub = raw[tk].dropna(subset=["Close"])
@@ -99,7 +105,13 @@ def quotes(tk_map: dict[str, str], closes: dict[str, float], asof: str, batch: i
                              round(c, 2), int(last["Volume"] or 0), 
                              change_pct(c, day, list(zip(dd, sub["Close"].astype(float))), closes.get(tk_map[tk]), asof), day]
             days.add(day)
-        log.info("quotes: %d/%d", min(i + batch, len(tks)), len(tks))
+        short = [tk for tk in part if tk_map[tk] not in q]
+        if len(short) > max(12, len(part) * 0.1) and waits:       # a few never have a price at Yahoo; this many is a refusal
+            w = waits.pop(0)
+            log.info("Yahoo refused %d of %d: waiting %d s", len(short), len(part), w)
+            tks += short
+            time.sleep(w)
+        log.info("quotes: %d of %d", len(q), len(tk_map))
     return (max(days) if days else None), q
 
 
