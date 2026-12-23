@@ -151,7 +151,8 @@ Useful flags:
   - A close above the base's highest intraday high counts as a breakout at once.
   - A base under 2 weeks old can't break out: a close above its lid that stays under its highest high (days
     that closed above the lid don't count) just raises the lid; a close above that high ends it and a new
-    base starts there.
+    base starts there. From its 10th session on, any close above the lid ends it.
+  - When the base around it breaks out, a young base inside it ends too.
   - The outermost base is the one that began at the all-time high: level 1, "blue sky".
   - Inner bases form on the right side of a bigger base with a *higher low* (level 2, 3…).
   - Lower peaks on the way down are not bases.

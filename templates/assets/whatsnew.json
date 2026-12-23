@@ -7,7 +7,7 @@
  {
   "d": "2026-12-23",
   "t": "Sharper bases, correct live percentages",
-  "s": "A breakout now counts only if the next five closes hold above the pivot, and inner bases need cleaner higher lows, so fewer weak bases are numbered. Today's % on live prices is always measured from the last official close. Index cards show live prices, with full history and volumes. The filters on each screen now sit in two tidy rows."
+  "s": "A breakout now counts only if the next five closes hold above the pivot, and inner bases need cleaner higher lows, so fewer weak bases are numbered. A small base also ends when it is cleared on its 10th day, or when the bigger base around it breaks out. Today's % on live prices is always measured from the last official close. Index cards show live prices, with full history and volumes. The filters on each screen now sit in two tidy rows."
  },
  {
   "d": "2026-12-23",

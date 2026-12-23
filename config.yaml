@@ -90,6 +90,9 @@ bases:
   young_base_high_line: true
   young_high_line: nonpoke     # highest high in the base, leaving out days that closed above the lid
   young_high_min_sessions: 2
+  young_sessions: 10           # "young" lasts until the 10th session (2 weeks): from then on a close over the lid ends the
+                               # base, listed or not (22 of 122 bases only we listed are gone, 1 of 653 shared ones lost)
+  outer_breakout_ends_young: true   # when the base around it breaks out, a young base inside it ends too
   poke_spawns_base: all        # a close that raises a lid also starts a base of its own (same pivot: the older one counts)
   tie_moves_start: true        # a close equal to the top lid moves that base's start to the later day
   tie_is_poke: true            # ...and, like a poke, its high does not count in a young base's line

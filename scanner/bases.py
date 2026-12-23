@@ -133,6 +133,10 @@ class Engine:
         bcfg = cfg["bases"]
         self.min_weeks = float(bcfg.get("min_weeks", 2.2))
         self.min_sess = int(math.floor(self.min_weeks * 5)) + 1
+        # a base is 'young' (a close over its lid may just raise it) for this many sessions; from then on such a
+        # close ends it, listed or not (default: until it is old enough to break out)
+        self.young_n = int(bcfg.get("young_sessions", self.min_sess))
+        self.inner_ends = bool(bcfg.get("outer_breakout_ends_young", False))
         self.confirm = bool(bcfg.get("confirm_breakout", True))
         self.confirm_skip = 1 + float(bcfg.get("confirm_skip_pct", 3.0)) / 100
         self.young_absorb = bool(bcfg.get("young_base_absorbs", True))
@@ -249,7 +253,7 @@ class Engine:
         Breakouts / crosses are recorded only for such bases."""
         c = self.c.tolist()
         h = self.h.tolist()
-        ms = self.min_sess
+        ms, ya = self.min_sess, self.young_n
         rq = self.rq_close_min if self.hl_basis == "close" else self.rq_low
         # the outer base's low the inner one is held to (default: measured the same way)
         pb = str(self.cfg_b.get("higher_low_parent_basis", self.hl_basis))
@@ -375,13 +379,13 @@ class Engine:
                     (lambda k: max(st_lh[k], self.rq_high.q(max(st_lu[k], 0), t - 1) if st_lu[k] <= t - 1 else -math.inf)) \
                     if self.yh_mode in ("nonpoke", "afterlid") else (lambda k: st_th[k])
                 if self.young_high:
-                    crossed = [k for k in seg if (t - st_s[k] >= ms and not self.line_all) or t - st_s[k] < self.yh_age or line(k) < ct]
+                    crossed = [k for k in seg if (t - st_s[k] >= ya and not self.line_all) or t - st_s[k] < self.yh_age or line(k) < ct]
                 else:
                     crossed = [k for k in seg if not self.lid_high or st_th[k] < ct]
                 raised = [k for k in seg if k not in crossed]
                 nx = min(c[t + 1:t + 1 + self.confirm_n]) if (self.confirm and t + 1 < self.n) else None
                 nx1 = min(c[t + 1:t + 1 + self.confirm_young]) if (self.confirm and t + 1 < self.n) else None
-                nxk = lambda k: nx if t - st_s[k] >= ms else nx1
+                nxk = lambda k: nx if t - st_s[k] >= ya else nx1
                 # a strong close needs no confirmation — but only a base old enough to break out
                 sline = line if self.skip_line == self.yh_mode else (
                     (lambda k: self.rq_high.q(max(st_s[k], 0), t - 1)) if self.skip_line == "base" else line_lp)
@@ -400,20 +404,25 @@ class Engine:
                     no_ft = max(c[t + 1:t + 1 + self.ft_n]) < ct * self.ft_up and t + self.ft_n < self.n
                 nh_ok = self.next_higher and t + 1 < self.n and c[t + 1] > ct
                 nh_mode = self.nh_mode
-                nh = lambda k: nh_ok and t - st_s[k] >= ms and (nh_mode == "all" or (nh_mode == "inner" and k == seg[0]) or (nh_mode == "line" and c[t + 1] > sline(k)))
+                nh = lambda k: nh_ok and t - st_s[k] >= ya and (nh_mode == "all" or (nh_mode == "inner" and k == seg[0]) or (nh_mode == "line" and c[t + 1] > sline(k)))
                 failed = [k for k in crossed if nx is not None and not nh(k)
-                          and (nxk(k) < st_p[k] * self.conf_tol or (no_ft and t - st_s[k] >= ms))
+                          and (nxk(k) < st_p[k] * self.conf_tol or (no_ft and t - st_s[k] >= ya))
                           and t - st_s[k] >= self.poke_age
-                          and not (yend and t - st_s[k] < ms)
-                          and (not strong(k) or (self.skip_old_only and t - st_s[k] < ms))]
+                          and not (yend and t - st_s[k] < ya)
+                          and (not strong(k) or (self.skip_old_only and t - st_s[k] < ya))]
                 pokes = set(failed)
                 if self.young_absorb:          # a base too young to break out just raises its lid
                     # (only once it has had a pullback day: a straight run of higher closes is no base)
                     atrp = (self.P_trpct[t + 1] - self.P_trpct[max(0, t - 13)]) / (t + 1 - max(0, t - 13))
                     lim = (1 + self.young_atr * atrp / 100) if self.young_atr > 0 else self.young_pct
-                    failed += [k for k in crossed if 2 <= t - st_s[k] < ms and k not in pokes
+                    failed += [k for k in crossed if 2 <= t - st_s[k] < ya and k not in pokes
                                and ct < st_p[k] * lim
                                and self.rq_close_min.q(st_s[k] + 1, t - 1) <= st_p[k] * self.young_dip]
+                if self.inner_ends:            # the outer base broke out today: young bases inside it end with it
+                    out = [st_s[k] for k in crossed if k not in failed and t - st_s[k] >= ms and ok(k, t - 1)]
+                    if out:
+                        stays = lambda k: t - st_s[k] >= ya or st_s[k] <= min(out)
+                        raised, failed = [k for k in raised if stays(k)], [k for k in failed if stays(k)]
                 carry = [k for k in failed + raised if st_pl[k] != math.inf and ok(k, t - 1)]
                 keep = min(carry) if carry else None           # the oldest real base carries on
                 if keep is not None and keep in pokes:

@@ -199,3 +199,32 @@ def test_the_page_gets_every_rule_switch():
     run = (root / "scanner/run.py").read_text(encoding="utf-8")
     for key in ("ma_full_days", "round_shown", "universe", "stages", "screens"):
         assert re.search(rf"S\.R\.{key}\b", js) and f'"{key}":' in run, key
+
+
+def test_a_base_is_young_until_its_tenth_session():
+    """On the 9th session a close over the lid (under the base's highest high) still only raises it. From the
+    10th on the same close ends the base: too short to list, so the next close is no breakout either."""
+    up = list(np.linspace(50, 100, 60))
+
+    def run(quiet):
+        body = [97, 95, 94, 95, 96, 95, 94, 96, 97, 96][:quiet]
+        closes = up + body + [101.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0]
+        highs = [x + 0.2 for x in closes]
+        highs[59] = 102.0                                                   # over the 101 close, under the 103 one
+        w, _ = _walk(closes, highs)
+        return [(s, b) for (s, p, b, lvl, o) in w.breakouts if s == 59]
+    assert run(10) == [(59, 70)], "11 sessions: a listed breakout on the day it clears the lid"
+    assert run(9) == [], "10 sessions: the base ended there and is not listed"
+
+
+def test_outer_breakout_ends_the_young_base_inside_it():
+    """The base around it breaks out: a young inner base does not live on with a higher lid."""
+    up = list(np.linspace(50, 100, 60))
+    closes = up + [96, 93, 91, 92, 93, 92, 93, 94, 95, 96, 97, 99.0, 98.0, 98.5, 98.0, 101.0, 100.5, 101.9, 101.5, 101.0, 101.2]
+    highs = [x + 0.2 for x in closes]
+    highs[71] = 103.0                                                       # the inner base's pivot day (99) ran to 103
+    w, c = _walk(closes, highs)
+    e = {**CFG, "bases": {**CFG["bases"], "outer_breakout_ends_young": False}}
+    old = Engine({**make_arr(closes), "h": np.array(highs)}, e).walk()
+    assert 71 not in [s for s, p in w.stack], "it ended with the outer breakout"
+    assert 71 in [s for s, p in old.stack], "with the rule off it would live on"
