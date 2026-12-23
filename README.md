@@ -144,9 +144,9 @@ Useful flags:
 ## 3. How it decides
 
 - **Base**: a base starts on a *peak close* (the last one, if two closes tie), which becomes the **pivot**
-  (the lid). The base lasts until a close goes above the pivot and the next two sessions also close at or
+  (the lid). The base lasts until a close goes above the pivot and the next three sessions also close at or
   above it, which is the **breakout**.
-  - A close above the pivot that falls back under it within those two sessions is a **failed poke**: the base
+  - A close above the pivot that falls back under it within those three sessions is a **failed poke**: the base
     carries on, its lid rises to that close, and the poke day starts a small base of its own.
   - A close above the base's highest intraday high counts as a breakout at once.
   - A base under 2 weeks old can't break out: a close above its lid that stays under its highest high (days
@@ -156,7 +156,7 @@ Useful flags:
   - Inner bases form on the right side of a bigger base with a *higher low* (level 2, 3…).
   - Lower peaks on the way down are not bases.
   - A base must be at least `bases.min_weeks` old (2 weeks = 10 sessions) to count.
-- **Numbering**: B1, B2… count breakouts since the stock last closed under its 200-day average.
+- **Numbering**: B1, B2… count the breakouts of the last 12 months, by breakout day.
 - **Measures**:
   - Tightening: range of the 2nd half of the base ÷ the 1st half.
   - Volume dry-up: the same ratio for volume.

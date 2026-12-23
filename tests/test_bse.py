@@ -70,16 +70,16 @@ def test_bse_only_daily_update_adds_newly_liquid_stock(monkeypatch, tmp_path):
     import json
     monkeypatch.setattr(bse, "ONLY_FILE", tmp_path / "only.parquet")
     monkeypatch.setattr(bse, "ONLY_META", tmp_path / "only.json")
-    (tmp_path / "only.json").write_text(json.dumps({"symbols": {"111": "KEPT"}, "names": {"111": "KEPT"}, "watch": {}}))
+    (tmp_path / "only.json").write_text(json.dumps({"symbols": {"500111": "KEPT"}, "names": {"500111": "KEPT"}, "watch": {}}))
     frames = []
     for d in pd.bdate_range("2026-11-02", periods=12):
-        frames.append(pd.DataFrame({"date": d, "isin": ["INE1", "INE2", "INE3"], "code": ["111", "222", "333"],
+        frames.append(pd.DataFrame({"date": d, "isin": ["INE1", "INE2", "INE3"], "code": ["500111", "500222", "500333"],
                                     "name": ["KEPT", "NEWBIE", "NSESTK"], "open": 10.0, "high": 10.0, "low": 10.0,
                                     "close": 10.0, "prev": 10.0, "volume": 1.0, "value": [0.2, 1.5, 9.0]}))
     bse.update_only(frames, nse_isins={"INE3"}, nse_symbols={"NSESTK"})
     meta = json.loads((tmp_path / "only.json").read_text())
-    assert meta["symbols"] == {"111": "KEPT", "222": "NEWBIE"}       # liquid newcomer added; NSE stock never
-    assert meta["backfill"] == ["222"]
+    assert meta["symbols"] == {"500111": "KEPT", "500222": "NEWBIE"}       # liquid newcomer added; NSE stock never
+    assert meta["backfill"] == ["500222"]
     d = pd.read_parquet(tmp_path / "only.parquet")
     assert (d["symbol"] == "KEPT").sum() == 12
     assert (d["symbol"] == "NEWBIE").sum() == 2     # kept from the day after it qualified; Yahoo fills the rest
@@ -98,3 +98,17 @@ def test_band_breaks_adjusts_impossible_bse_moves():
     assert np.all(np.abs(np.diff(adj) / adj[:-1]) < 0.3)
     gap = pd.DatetimeIndex(list(d[:3]) + [pd.Timestamp("2022-12-01"), pd.Timestamp("2022-12-02")]).values
     assert np.all(_band_breaks(gap, o, c) == 1)            # after a long suspension: left alone
+
+
+def test_exchange_lists_use_names_other_sites_know(monkeypatch):
+    """A BSE-only company shows BSE's short name (TradingView has no number codes); bonds and rights are left out."""
+    from scanner import exchange_lists as xl
+    day = pd.Timestamp("2026-12-22")
+    monkeypatch.setattr(xl, "nse_day", lambda d: pd.DataFrame({"date": [day], "isin": ["INE1"], "symbol": ["MACH"], "name": ["Mach NSE"],
+                                                               "close": [10.0], "prev": [10.0], "value": [1.0], "series": ["EQ"]}))
+    b = pd.DataFrame({"date": day, "isin": ["INE2", "INE3", "INE4", "INE5"], "code": ["513303", "541973", "974634", "750723"],
+                      "name": ["MDRNSTL", "MACH", "EELZC27", "SANDUMA-RE"], "open": 10.0, "high": 10.0, "low": 10.0,
+                      "close": 10.0, "prev": 10.0, "volume": 1.0, "value": 1.0})
+    monkeypatch.setattr(xl.bse_mod, "bhavcopy", lambda d: b)
+    out = xl.build([day], {}, {}, None, {})
+    assert {r[0]: r[2] for r in out["rows"]} == {"MACH": 1, "MDRNSTL": 2, "541973": 2}

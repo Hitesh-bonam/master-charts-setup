@@ -650,7 +650,7 @@ LABEL_ABBR = {"VCP": "VCP", "Blue sky": "Sky", "Multi-year breakouts": "MYB", "I
 
 # decimals each measure is shown with on BananaPatterns (rule_rounding: compare what is shown)
 SHOWN_DP = {"coil": 2, "dry": 2, "ud": 2, "baseDepth": 2, "rs": 0, "baseWk": 1, "fromHigh": 2, "aboveLow": 2,
-            "vs50": 2, "vs200": 2, "vs150": 2, "ext": 2}
+            "vs50": 2, "vs200": 2, "vs150": 2, "ext": 1}
 RULE_ROUNDING = {"on": False}
 MA_DAYS = {"vs50": 50, "vs150": 150, "vs200": 200}
 

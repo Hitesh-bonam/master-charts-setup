@@ -63,3 +63,24 @@ def test_newest_filing_that_matters_per_category():
              {**base, "t": "2026-12-21T10:00", "cat": "Deals", "subj": "JV"}, {**base, "t": "2026-12-22T11:00", "cat": "Others", "subj": "x"},
              {**base, "t": "2026-12-22T11:00", "cat": "Deals", "matter": 0, "subj": "y"}]
     assert [a[2] for a in x.latest_filings(items, {"AAA"})["AAA"]] == ["New order", "JV"]
+
+
+def test_company_ids_for_other_websites(monkeypatch, tmp_path):
+    """ISIN and BSE code of NSE stocks and of BSE-only ones; a stock with neither is left out."""
+    (tmp_path / "symbols.csv").write_text("symbol,name,series,listed,isin\nPANORAMA,Panorama,EQ,2026-08-17,INE258R01028\nNEWCO,New,SM,2026-12-01,INE000X01011\n")
+    (tmp_path / "bse_codes.json").write_text('{"539469": "INE258R01028", "139469": "INE258R01028", "511111": "INE999Z01010"}')
+    (tmp_path / "bse_code_symbols.json").write_text('{"539469": "PANORAMA"}')
+    (tmp_path / "bse_only.json").write_text('{"symbols": {"511111": "ONLYBSE"}}')
+    monkeypatch.setattr(x, "DATA", tmp_path)
+    ids = x.company_ids(["PANORAMA", "NEWCO", "ONLYBSE", "UNKNOWN"])
+    assert ids["isin"] == {"PANORAMA": "INE258R01028", "NEWCO": "INE000X01011", "ONLYBSE": "INE999Z01010"}
+    assert ids["bse"] == {"PANORAMA": "539469", "ONLYBSE": "511111"}
+
+
+def test_only_company_shares_count_as_bse_stocks():
+    from scanner.bse import is_share
+    assert is_share("539469", "PANORAMA", "INE258R01028")
+    assert is_share("570001", "TATAMTRDVR", "IN9155A01020")
+    for code, name, isin in (("800603", "SGBDE31III", "IN0020230168"), ("974634", "EELZC27", "INE468N07615"), ("600180", "HDFC BANK LT", "INE040A01026"),
+                             ("750723", "SANDUMA-RE", "INE149K20016"), ("544268", "METAL", "INF769K01LY7")):
+        assert not is_share(code, name, isin), name

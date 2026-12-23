@@ -33,20 +33,45 @@ def market_open(now: datetime) -> bool:
     return OPEN <= now.time() <= CLOSE
 
 
-def tickers_from_site(site: str) -> dict[str, str]:
-    """{yahoo ticker: our symbol} for every stock on the published site, plus the indices."""
+def tickers_from_site(site: str) -> tuple[dict[str, str], dict[str, float], str]:
+    """{yahoo ticker: our symbol} for every stock on the published site, plus the indices; the
+    exchange's last close of each, and the day of those closes."""
     with urllib.request.urlopen(site.rstrip("/") + "/data/results.json", timeout=60) as r:
         res = json.loads(r.read().decode("utf-8"))
     out = {}
     for row in res["rows"]:
         s = row["s"]
         out[(s + ".BO") if row.get("ser") is None else (s + ".NS")] = s
+    closes = {row["s"]: row["c"] for row in res["rows"] if row.get("c") and row.get("d", res["asof"]) == res["asof"]}
     for tk in INDICES:
         out[tk] = tk
-    return out
+    try:
+        with urllib.request.urlopen(site.rstrip("/") + "/data/market.json", timeout=60) as r:
+            mk = json.loads(r.read().decode("utf-8"))
+        if mk.get("asof") == res["asof"]:
+            closes.update({x["tk"]: x["c"] for x in mk["indices"] if x.get("c")})
+    except Exception as exc:
+        log.warning("index closes: %s", exc)
+    return out, closes, res["asof"]
 
 
-def quotes(tk_map: dict[str, str], batch: int = 250) -> tuple[str | None, dict]:
+def change_pct(last: float, day: str, bars: list[tuple[str, float]], close: float | None, asof: str) -> float | None:
+    """Today's change against the close of the session before.
+
+    In the first hours Yahoo often leaves yesterday's bar out, so its "previous" close can be two days
+    old. Our own official close is used whenever Yahoo has nothing newer. On the day of a split or bonus
+    our close is still the unadjusted one: a move no price band allows, that Yahoo does not show."""
+    before = [(d, c) for d, c in bars if d < day]
+    theirs = round((last / before[-1][1] - 1) * 100, 2) if before else None
+    if not close or asof >= day or (before and before[-1][0] > asof):
+        return theirs
+    ours = round((last / close - 1) * 100, 2)
+    if abs(ours) > 21 and theirs is not None and abs(theirs) <= 21:
+        return theirs
+    return ours
+
+
+def quotes(tk_map: dict[str, str], closes: dict[str, float], asof: str, batch: int = 250) -> tuple[str | None, dict]:
     yf = _setup_yf()
     q, days = {}, set()
     tks = list(tk_map)
@@ -66,12 +91,13 @@ def quotes(tk_map: dict[str, str], batch: int = 250) -> tuple[str | None, dict]:
             if len(sub) < 1:
                 continue
             last = sub.iloc[-1]
-            prev = float(sub["Close"].iloc[-2]) if len(sub) >= 2 else None
-            day = sub.index[-1]
-            day = (day.tz_convert("Asia/Kolkata") if getattr(day, "tz", None) else day).strftime("%Y-%m-%d")
+            ix = sub.index.tz_convert("Asia/Kolkata") if getattr(sub.index, "tz", None) else sub.index
+            dd = list(ix.strftime("%Y-%m-%d"))
+            day = dd[-1]
             c = float(last["Close"])
             q[tk_map[tk]] = [round(float(last["Open"]), 2), round(float(last["High"]), 2), round(float(last["Low"]), 2),
-                             round(c, 2), int(last["Volume"] or 0), round((c / prev - 1) * 100, 2) if prev else None, day]
+                             round(c, 2), int(last["Volume"] or 0), 
+                             change_pct(c, day, list(zip(dd, sub["Close"].astype(float))), closes.get(tk_map[tk]), asof), day]
             days.add(day)
         log.info("quotes: %d/%d", min(i + batch, len(tks)), len(tks))
     return (max(days) if days else None), q
@@ -85,10 +111,10 @@ def main(argv=None) -> int:
     ap.add_argument("--limit", type=int, default=0)
     a = ap.parse_args(argv)
     now = now_ist()
-    tk_map = tickers_from_site(a.site)
+    tk_map, closes, asof = tickers_from_site(a.site)
     if a.limit:
         tk_map = dict(list(tk_map.items())[:a.limit])
-    day, q = quotes(tk_map)
+    day, q = quotes(tk_map, closes, asof)
     # keep only today's bars: a stock with no trade yet today must not show yesterday's bar as today's
     q = {s: v[:6] for s, v in q.items() if v[6] == day}
     out = {"t": now.strftime("%Y-%m-%d %H:%M"), "day": day, "open": market_open(now), "n": len(q), "q": q}

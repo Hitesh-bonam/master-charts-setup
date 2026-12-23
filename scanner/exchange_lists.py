@@ -56,7 +56,8 @@ def bse_day(day) -> pd.DataFrame | None:
         return None
     if b.empty:
         return b
-    b = b[b["isin"].astype(str).str.startswith("INE") & b["name"].map(bse_mod.is_equity_name)]
+    b = b[b["isin"].astype(str).str.startswith("INE")]
+    b = b[[bse_mod.is_share(c, n, i) for c, n, i in zip(b["code"], b["name"], b["isin"])]]      # no bonds, rights or block deals
     b = b.assign(prev=_day_before(b["prev"], b["open"], b["high"]))
     return b[["date", "isin", "code", "name", "close", "prev", "value"]]
 
@@ -80,12 +81,14 @@ def build(days, names: dict, meta: dict, shares, bse_only_syms: dict | None = No
     nse = pd.concat(nse_parts).sort_values("date").drop_duplicates("isin", keep="last").set_index("isin")
     bse = pd.concat(bse_parts).sort_values("date").drop_duplicates("isin", keep="last").set_index("isin")
     code_sym = (bse_only_syms or {})
+    taken = set(nse["symbol"]) | set(code_sym.values())        # a BSE short name another company has on NSE: show the code
     rows = []
     for isin in sorted(set(nse.index) | set(bse.index)):
         on_n, on_b = isin in nse.index, isin in bse.index
         src = nse.loc[isin] if on_n else bse.loc[isin]
         code = str(bse.loc[isin, "code"]) if on_b else None
-        sym = src["symbol"] if on_n else code_sym.get(code, code)
+        tick = "" if on_n else str(src["name"]).strip()
+        sym = src["symbol"] if on_n else code_sym.get(code) or (tick if tick and tick not in taken else code)
         nm = names.get(sym) or (src["name"] if on_n else str(bse.loc[isin, "name"]).title())
         c, pv = float(src["close"]), float(src["prev"] or 0)
         val = (float(nse.loc[isin, "value"]) if on_n else 0) + (float(bse.loc[isin, "value"]) if on_b else 0)

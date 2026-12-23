@@ -19,6 +19,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
+import pandas as pd
+
 from .config import DATA
 from .universe import HEADERS, NSE_SHARES_URL, http_get
 
@@ -233,6 +235,35 @@ def latest_filings(items: list[dict], syms: set[str]) -> dict[str, list]:
     return {s: sorted(v.values(), key=lambda a: a[0], reverse=True) for s, v in out.items()}
 
 
+def company_ids(syms: list[str]) -> dict[str, dict]:
+    """The codes other websites know a company by: {"isin": {symbol: ISIN}, "bse": {symbol: BSE code}}.
+
+    Investing.com uses its own short names (PANORAMA is PANM there), so our symbol often finds nothing;
+    its search does know every ISIN. BSE's stock pages open by BSE code."""
+    try:
+        nse = pd.read_csv(DATA / "symbols.csv", dtype=str)
+        isin = {s: i.strip() for s, i in zip(nse["symbol"], nse["isin"]) if isinstance(i, str) and i.strip().startswith("IN")}
+    except (OSError, KeyError, ValueError) as exc:
+        log.warning("ISINs: %s", exc)
+        isin = {}
+    by_code = _load(DATA / "bse_codes.json", {})                                   # BSE code -> ISIN
+    names = {**_load(DATA / "bse_code_symbols.json", {}), **_load(DATA / "bse_only.json", {}).get("symbols", {})}
+    # BSE lists special deals of a company under codes of their own (Bajaj Auto: 532977, and 132977): shares start with 5.
+    # Where a company has two such codes, the older (lower) one is its main line; the last in this order wins
+    order = lambda d: sorted(sorted(d.items(), reverse=True), key=lambda kv: kv[0].startswith("5"))
+    code_of_isin = {i: c for c, i in order(by_code)}
+    code_of_sym = {s: c for c, s in order(names)}
+    out: dict[str, dict] = {"isin": {}, "bse": {}}
+    for s in syms:
+        code = code_of_isin.get(isin.get(s)) or code_of_sym.get(s)
+        i = isin.get(s) or by_code.get(code)
+        if i:
+            out["isin"][s] = i
+        if code:
+            out["bse"][s] = code
+    return out
+
+
 def build(syms: list[str], asof: str, today: date, filings: list[dict], industries: list[dict], offline: bool = False) -> dict:
     """What data/extras.json holds."""
     have = set(syms)
@@ -248,6 +279,6 @@ def build(syms: list[str], asof: str, today: date, filings: list[dict], industri
         log.warning("F&O / surveillance lists: %s", exc)
         li = _load(LISTS_FILE, {"fo": [], "sv": {}})
     res = {s: r for s in syms if (r := results_of(st["m"].get(s, []), st["f"].get(s, {}), asof))}
-    return {"asof": asof, "res": res, "fo": [s for s in li["fo"] if s in have], "sv": {s: v for s, v in li["sv"].items() if s in have},
+    return {"asof": asof, **company_ids(syms), "res": res, "fo": [s for s in li["fo"] if s in have], "sv": {s: v for s, v in li["sv"].items() if s in have},
             "cats": NEWS_CATS, "an": latest_filings(filings, have),
             "ind": {g["g"]: [g.get("rs"), g.get("rsMom")] for g in industries}}

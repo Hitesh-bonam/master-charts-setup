@@ -264,7 +264,7 @@
     // results dates, F&O, surveillance and latest filings: the site works without them
     const extra = getJSON("data/extras.json").catch(() => null);
     S.R = await getJSON("data/results.json");
-    S.X = { res: {}, fo: [], sv: {}, an: {}, cats: [], ind: {}, ...((await extra) || {}) };
+    S.X = { isin: {}, bse: {}, res: {}, fo: [], sv: {}, an: {}, cats: [], ind: {}, ...((await extra) || {}) };
     S.fo = new Set(S.X.fo);
     S.rows = S.R.rows;
     S.rows.forEach(prepRow);
@@ -294,8 +294,9 @@
   const liveOn = () => !!(S.live && S.live.day && S.live.day > S.R.asof);
   const liveQ = (sym) => (liveOn() ? (S.live.q || {})[sym] || null : null);        // [o, h, l, last, vol, chg%]
   // the price a card shows: today's delayed live price when there is one (same as the stock page), else the last close
-  const pxNow = (r) => { const q = liveQ(r.s); return q ? { c: q[3], chg: q[5], tip: `Live, ${S.live.t.slice(11)} IST (delayed)` } : { c: r.c, chg: r.chg, tip: liveOn() ? `No live price for this stock today: close on ${S.R.asof}` : `Close on ${S.R.asof}` }; };
-  const pxHTML = (r) => { const p = pxNow(r); return `<div class="px" title="${esc(p.tip)}"><b>${inr(p.c)}</b><div class="${cls(p.chg)}">${pct(p.chg, 2)}</div></div>`; };
+  const dShortY = (d) => dMed(d).replace(/ \d{4}$/, "");          // 22 Dec
+  const pxNow = (r) => { const q = liveQ(r.s); return q ? { c: q[3], chg: q[5], tip: `Live, ${S.live.t.slice(11)} IST (delayed)` } : { c: r.c, chg: r.chg, old: liveOn() ? dShortY(S.R.asof) : "", tip: liveOn() ? `No live price for this stock today: close on ${S.R.asof}` : `Close on ${S.R.asof}` }; };
+  const pxHTML = (r) => { const p = pxNow(r); return `<div class="px" title="${esc(p.tip)}"><b>${inr(p.c)}</b><div class="${cls(p.chg)}">${pct(p.chg, 2)}${p.old ? ` <span class="muted tiny">${esc(p.old)}</span>` : ""}</div></div>`; };
   const chartLiveKey =(sym) => (sym.startsWith("IDX_") ? "^" + sym.slice(4) : sym.endsWith("_NS") ? sym.slice(0, -3) + ".NS" : sym);
   function istNowParts() {
     const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
@@ -358,7 +359,7 @@
 
   const MA_DAYS = { vs50: 50, vs150: 150, vs200: 200 };   // a rule on a moving average needs that many days of trading
   const shortMA = (mm, sc) => (S.R.ma_full_days ? Object.keys(MA_DAYS).find((k) => sc.rules && sc.rules[k] && (mm.listedSess || 0) < MA_DAYS[k]) : null);
-  const SHOWN_DP = { coil: 2, dry: 2, ud: 2, baseDepth: 2, rs: 0, baseWk: 1, fromHigh: 2, aboveLow: 2, vs50: 2, vs200: 2, vs150: 2, ext: 2 };
+  const SHOWN_DP = { coil: 2, dry: 2, ud: 2, baseDepth: 2, rs: 0, baseWk: 1, fromHigh: 2, aboveLow: 2, vs50: 2, vs200: 2, vs150: 2, ext: 1 };
   function passes(mm, sc) {
     const floors = store.get("floors", null);
     if (floors) {
@@ -587,8 +588,14 @@
   const indQ = (ind) => { const g = ind && S.X.ind[ind]; return g ? quadrant(g[0], g[1]) : null; };
   const QUADS = { pow: ["Powering up", "strong and gaining"], turn: ["Turning up", "weak but improving"], cool: ["Cooling off", "strong but losing pace"], fall: ["Falling behind", "weak and getting weaker"] };
   const indDot = (ind) => { const q = indQ(ind); return q ? `<i class="qd ${q}" data-tip="${esc(`${ind}: ${QUADS[q][0].toLowerCase()} (${QUADS[q][1]}). Industry RS ${Math.round(S.X.ind[ind][0])}, ${S.X.ind[ind][1] > 0 ? "+" : ""}${Math.round(S.X.ind[ind][1])} over the last month.`)}"></i>` : ""; };
-  const tvSym = (r) => `${r.ser ? "NSE" : "BSE"}:${r.s.replace(/[&-]/g, "_")}`;          // TradingView writes M&M as M_M
+  const tvSym = (r) => `${r.ser ? "NSE" : "BSE"}:${r.s.replace(/\.B$/, "").replace(/[&-]/g, "_")}`;          // TradingView writes M&M as M_M
   const tvLink = (r) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym(r))}`;
+  // Investing.com has its own short names (PANORAMA is PANM there): its search finds a company by ISIN every time
+  const invLink = (sym, name) => `https://in.investing.com/search/?q=${encodeURIComponent(S.X.isin[sym] || (name || sym).replace(/\b(limited|ltd)\b\.?/gi, "").trim())}`;
+  const slugOf = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const bseLink = (r) => `https://www.bseindia.com/stock-share-price/${slugOf(r.n || r.s)}/${slugOf(r.s)}/${S.X.bse[r.s]}/`;
+  const nseLink = (r) => `https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}`;
+  const scrLink = (r) => `https://www.screener.in/company/${encodeURIComponent(r.ser ? r.s : S.X.bse[r.s] || r.s)}/`;      // a BSE-only company is listed there by its code
   /** small labels about the company: results, newest filing, F&O, surveillance */
   function factsHTML(r) {
     const out = [];
@@ -668,7 +675,7 @@
       ${metricsHTML(r, x)}
       <div class="ft">
         <span>${eb && eb.num ? `Earlier bases · <b class="${cls(eb.gain)}" data-tip="Best earlier ${esc(sc.abbr || "")} breakout: pivot → played-out close (or today's close if still live)">B${eb.num} ${eb.gain > 0 ? "+" : ""}${Math.round(eb.gain)}%</b>` : ""}</span>
-        <span><a href="#/stock/${encodeURIComponent(r.s)}">Details</a> · <a href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a> · <a href="https://in.investing.com/search/?q=${encodeURIComponent(r.s)}" target="_blank" rel="noopener" title="Opens Investing.com's search for this stock">Investing ↗</a></span>
+        <span><a href="#/stock/${encodeURIComponent(r.s)}">Details</a> · <a href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a> · <a href="${invLink(r.s, r.n)}" target="_blank" rel="noopener" title="Finds this company on Investing.com">Investing ↗</a></span>
       </div>
     </div>`;
   }
@@ -821,12 +828,12 @@
           <div class="n">${res[s].length}${s === "fresh" && lastFresh ? `<small>${lastFresh} last session</small>` : ""}</div><div class="l">${STAGE_NAME[s]}</div></div>`).join("")}</div>
       <div class="layout">
         <div>
-          <div class="toolbar tb-scr">
+          <div class="toolbar tb-scr"><div class="tb-f">
             <input id="scr-q" type="search" placeholder="Find a stock in this screen…" value="${esc(S.scrQ.q)}" autocomplete="off" spellcheck="false">
             <label>Sort <select id="sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sort ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label>
             <label>Sector <select id="f-sec"><option value="">All</option>${sectors.map((s) => `<option ${s === flt.sec ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
             <label>Industry <select id="f-ind"><option value="">All</option>${inds.map((s) => `<option ${s === flt.ind ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
-            <label>Index <select id="f-ix"><option value="">All</option>${(S.R.index_lists || []).map((s) => `<option ${s === flt.ix ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
+            <label>Index <select id="f-ix"><option value="">All</option>${(S.R.index_lists || []).map((s) => `<option ${s === flt.ix ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label></div>
             <button class="btn small ${S.moreF ? "on" : ""}" id="more-f" aria-expanded="${!!S.moreF}">More filters${MORE_F.some((k) => flt[k]) ? ` <b class="cnt">${MORE_F.filter((k) => flt[k]).length}</b>` : ""} ▾</button>
             <label><input type="checkbox" id="f-wl" ${flt.wl ? "checked" : ""}> Watchlist</label>
             <label data-tip="When does a breakout count as played out? Applies to every screen.">Played out <button class="btn small" id="played-btn">${esc(ruleText)}</button></label>
@@ -1076,7 +1083,7 @@
       }
       $("#al-n").textContent = `${rows.length.toLocaleString("en-IN")} shown`;
       const cell = (c, o) => {
-        if (c === "s") return o.site ? `${star(o.s)} <a href="#/stock/${encodeURIComponent(o.s)}"><b>${esc(o.s)}</b></a>` : `<a href="https://www.tradingview.com/chart/?symbol=${o.x & 1 ? "NSE:" + encodeURIComponent(o.s) : "BSE:" + encodeURIComponent(o.code || o.s)}" target="_blank" rel="noopener"><b>${esc(o.s)}</b> ↗</a>`;
+        if (c === "s") return o.site ? `${star(o.s)} <a href="#/stock/${encodeURIComponent(o.s)}"><b>${esc(o.s)}</b></a>` : `<a href="${/^\d+$/.test(o.s) ? `https://www.screener.in/company/${o.s}/` : tvLink({ s: o.s, ser: o.x & 1 })}" target="_blank" rel="noopener"><b>${esc(o.s)}</b> ↗</a>`;
         if (c === "n") return `<span class="al-name">${esc(o.n)}</span>`;
         if (c === "x") return `${o.x & 1 ? '<span class="pill">NSE</span> ' : ""}${o.x & 2 ? '<span class="pill">BSE</span>' : ""}`;
         if (c === "c") return o.c == null ? "—" : n2(o.c) + (o.d !== S.allStocks.asof ? ` <span class="muted tiny" title="last traded">${esc(o.d.slice(5).split("-").reverse().join("/"))}</span>` : "");
@@ -1259,7 +1266,7 @@
     const r = S.bySym[sym];
     if (!r) {
       app().innerHTML = `<h1>${esc(sym)}</h1><p class="muted">Not in today's universe (too illiquid, too new, or not an NSE EQ/BE stock).
-        <a href="https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(sym)}" target="_blank" rel="noopener">Open on TradingView ↗</a> · <a href="https://in.investing.com/search/?q=${encodeURIComponent(sym)}" target="_blank" rel="noopener">Investing ↗</a></p>`;
+        <a href="${tvLink({ s: sym, ser: 1 })}" target="_blank" rel="noopener">Open on TradingView ↗</a> · <a href="${invLink(sym)}" target="_blank" rel="noopener">Investing ↗</a></p>`;
       return;
     }
     if (!S.market) { try { S.market = await getJSON("data/market.json"); } catch (e) { S.market = {}; } }
@@ -1288,8 +1295,8 @@
     app().innerHTML = `
       <div class="stock-top"><div class="sp-title">
         <h1>${star(r.s)} ${esc(r.n)} <span class="muted sp-sym">${esc(r.s)}</span></h1>
-        <div class="sp-links"><a class="pill" href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.s)}" target="_blank" rel="noopener">NSE ↗</a>
-          <a class="pill" href="https://www.bseindia.com/" target="_blank" rel="noopener">BSE ↗</a>
+        <div class="sp-links">${r.ser ? `<a class="pill" href="${nseLink(r)}" target="_blank" rel="noopener">NSE ↗</a>` : ""}
+          ${S.X.bse[r.s] ? `<a class="pill" href="${bseLink(r)}" target="_blank" rel="noopener">BSE ↗</a>` : ""}
           <a class="pill" href="#/price-alerts?s=${encodeURIComponent(r.s)}" title="Get told when the price reaches a level">🔔 Price alert${(store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length || "") && " (" + store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length + ")"}</a>
           <button class="pill sp-notes" id="notes-btn">${notes[r.s] ? "Notes ✎" : "Notes"}</button>
           ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${/^\d/.test(r.band) ? `${esc(r.band)}%${r.ser === "BE" ? " · T2T" : ""} band` : "No price band"}</span>` : ""}</div>
@@ -1318,8 +1325,8 @@
         <span class="tiny muted"><span style="color:var(--squat)">○</span> squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout</span>
         <span style="flex:1"></span>
         <a class="btn small" href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a>
-        <a class="btn small" href="https://in.investing.com/search/?q=${encodeURIComponent(r.s)}" target="_blank" rel="noopener" title="Opens Investing.com's search for this stock">Investing ↗</a>
-        <a class="btn small" href="https://www.screener.in/company/${encodeURIComponent(r.s)}/" target="_blank" rel="noopener">Screener.in ↗</a>
+        <a class="btn small" href="${invLink(r.s, r.n)}" target="_blank" rel="noopener" title="Finds this company on Investing.com">Investing ↗</a>
+        <a class="btn small" href="${scrLink(r)}" target="_blank" rel="noopener">Screener.in ↗</a>
       </div>
       <div class="card bigchart" id="bigcard"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
         <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>
@@ -1343,7 +1350,16 @@
       if (n) n.onclick = () => go("#/stock/" + encodeURIComponent(walk.syms[wi + 1]));
     }
 
-    // chart
+    // chart. Until its data is here the range and timeframe buttons already answer: the choice is remembered and used below
+    const early = (sel, key, dflt, attr) => {
+      const bs = $$(sel), cur = store.get(key, dflt);
+      bs.forEach((b) => {
+        b.classList.toggle("on", b.dataset[attr] === (cur === "1Y" ? "12M" : cur));
+        b.onclick = () => { store.set(key, b.dataset[attr]); bs.forEach((x) => x.classList.toggle("on", x === b)); };
+      });
+    };
+    early("#rng button", "bigrange", "12M", "r");
+    early("#tfm button", "bigtf", "D", "k");
     const D = await chartOf(sym);
     if (rt !== routeSeq) return;
     const cvRef = { cv: $("#big") };
@@ -1876,7 +1892,7 @@
     if (!w.length) { $("#cards").outerHTML = `<p class="muted">Your watchlist is empty.</p>`; $("#wl-mapbox").style.display = "none"; return; }
     const meta = wlMeta();
     wlSummary($("#wl-sum"), w);
-    const trs = w.map((sym) => S.bySym[sym]).filter(Boolean).map((r) => { const m = meta[r.s] || {}; const lq = liveQ(r.s); const now = lq ? lq[3] : r.c; return { s: r.s, n: r.n, added: m.d || "", at: m.c ?? null, c: now, since: m.c ? (now / m.c - 1) * 100 : null, rs: r.SM.rs, chg: lq ? lq[5] : r.chg }; });
+    const trs = w.map((sym) => S.bySym[sym]).filter(Boolean).map((r) => { const m = meta[r.s] || {}; const lq = liveQ(r.s); const now = lq ? lq[3] : r.c; return { s: r.s, n: r.n, added: m.d || "", at: m.c ?? null, c: now, since: m.c ? (now / m.c - 1) * 100 : null, rs: r.SM.rs, chg: lq ? lq[5] : liveOn() ? null : r.chg }; });   // no trade seen today: never yesterday's move under "Today"
     sortableTable($("#wl-tbl"), [["s", "Stock"], ["n", "Name"], ["added", "Added on"], ["at", "Close then"], ["c", liveOn() ? `Now (${S.live.t.slice(11)})` : "Close now"], ["since", "Since added"], ["chg", liveOn() ? "Today" : "1D"], ["rs", "RS"]], trs,
       (k, v) => (k === "s" ? `${star(v)} <a href="#/stock/${encodeURIComponent(v)}">${esc(v)}</a>` : k === "added" ? (v ? esc(new Date(v + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })) : '<span class="muted" title="Added before dates were recorded">—</span>') : k === "at" || k === "c" ? (v === null ? "—" : n2(v)) : k === "since" || k === "chg" ? `<span class="${cls(v)}">${v === null ? "—" : pct(v)}</span>` : esc(v ?? "—")), "", "added");
     const pts = w.map((sym) => S.bySym[sym]).filter((r) => r && r.SM.rs !== null && r.SM.rsMom !== null);
@@ -2126,10 +2142,10 @@
         <div><a href="#filings" class="lbl">Filings that matter</a><b id="h-fn">—</b><span class="muted tiny" id="h-fs">company announcements</span></div>
       </section>
 
-      <div class="h-head"><h2>Indices <span class="muted tiny" style="font-weight:400">as of the ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} close</span></h2><div class="seg" id="h-ir">${[[21, "1 month"], [63, "3 months"], [126, "6 months"], [252, "1 year"]].map(([v, t]) => `<button data-v="${v}" class="${v === range ? "on" : ""}">${t}</button>`).join("")}</div></div>
-      <div class="h-idx">${HOME_IDX.map(([tk, nm]) => { const x = idxRows[tk]; return `<div class="card h-ic" data-tk="${esc(tk)}">
-          <div class="row" style="justify-content:space-between"><b>${esc(nm)}</b><span class="muted tiny">${tk === "^BSESN" ? "BSE" : "NSE"}</span></div>
-          <div class="row" style="justify-content:space-between;align-items:baseline"><span class="h-px">${x ? fmt2(x.c) : "—"}</span><span class="${cls(x && x.r1d)}">${x ? pct(x.r1d, 2) : ""}</span></div>
+      <div class="h-head"><h2>Indices <span class="muted tiny" style="font-weight:400">${liveOn() ? `prices at ${esc(S.live.t.slice(11))} IST, delayed · RS, 1W and 1M` : "as of"} ${liveOn() ? "to" : ""} the ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} close</span></h2><div class="seg" id="h-ir">${[[21, "1 month"], [63, "3 months"], [126, "6 months"], [252, "1 year"]].map(([v, t]) => `<button data-v="${v}" class="${v === range ? "on" : ""}">${t}</button>`).join("")}</div></div>
+      <div class="h-idx">${HOME_IDX.map(([tk, nm]) => { const x = idxRows[tk], lq = liveQ(tk), px = lq ? lq[3] : x && x.c, chg = lq ? lq[5] : x && x.r1d; return `<div class="card h-ic" data-tk="${esc(tk)}">
+          <div class="row" style="justify-content:space-between"><b>${esc(nm)}</b><span class="muted tiny">${liveOn() && !lq ? esc(dShortY(asof)) + " close · " : ""}${tk === "^BSESN" ? "BSE" : "NSE"}</span></div>
+          <div class="row" style="justify-content:space-between;align-items:baseline"><span class="h-px">${px ? fmt2(px) : "—"}</span><span class="${cls(chg)}">${px ? pct(chg, 2) : ""}</span></div>
           <div class="muted tiny h-ohlc">&nbsp;</div>
           <canvas></canvas>
           <div class="muted tiny">${x && x.rs !== null && tk !== "^INDIAVIX" ? "RS " + x.rs + " · " : ""}${x ? "1W " + pct(x.r1w) + " · 1M " + pct(x.r1m) : "not in today's data"}</div></div>`; }).join("")}</div>
@@ -2618,7 +2634,7 @@
       const r = S.bySym[a.s];
       html += `<div class="al-row"><i class="k ${esc(a.k)}"></i>${star(a.s)}<span class="al-tag ${esc(alertKind(a.k))}">${esc((ALERT_KINDS.find(([k]) => k === alertKind(a.k)) || [0, a.k])[1].split(",")[0])}</span>
         <a class="al-sym" href="#/stock/${encodeURIComponent(a.s)}">${esc(a.s)}</a> <span class="al-t">${esc(a.t)}</span>
-        <span class="muted tiny al-sc">${a.screens.map(esc).join(" · ")}${r ? ` · now ${inr(r.c)}` : ""}</span></div>`;
+        <span class="muted tiny al-sc">${a.screens.map(esc).join(" · ")}${r ? ` · now ${inr(pxNow(r).c)}` : ""}</span></div>`;
     }
     if (day) html += `</div>`;
     app().innerHTML = html;

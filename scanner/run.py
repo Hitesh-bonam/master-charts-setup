@@ -175,9 +175,9 @@ def _bse_only_symbols(cfg) -> list[str]:
     """BSE-only stocks we keep (and tell the metadata lookup to use their BSE quote)."""
     if not cfg["data"].get("bse_only", True) or not bse_mod.ONLY_META.exists():
         return []
-    meta = json.loads(bse_mod.ONLY_META.read_text(encoding="utf-8"))
-    uni_mod.BSE_TICKERS.update({s_: bse_mod.yahoo_ticker(s_) for s_ in meta.get("symbols", {}).values()})
-    return sorted(meta.get("symbols", {}).values())
+    syms = set(bse_mod.only_symbols().values())
+    uni_mod.BSE_TICKERS.update({s_: bse_mod.yahoo_ticker(s_) for s_ in syms})
+    return sorted(syms)
 
 
 def _all_stocks(p, nse_syms: set, bse_only: set, bse_val, names: dict, meta: dict, shares, asof: str) -> dict:

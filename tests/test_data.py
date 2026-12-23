@@ -217,3 +217,28 @@ def test_weekend_session_takes_the_exchange_bar(monkeypatch):
     monkeypatch.setattr(d, "bhavcopy_any", lambda day: None)       # exchange not reachable: nothing changes
     same = d.official_special_sessions(df, since="2026-11-01").pivot(index="date", columns="symbol", values="close")
     assert np.allclose(same["JOINED"], got["JOINED"])
+
+
+def test_index_days_are_completed_from_the_exchange_file(monkeypatch):
+    """A day Yahoo skipped is added, a volume in the wrong units is replaced, prices already there stay."""
+    days = pd.bdate_range("2026-12-01", "2026-12-04")
+    names = {"^NSEI": "Nifty 50", "AAA.NS": "Aaa", "BBB.NS": "Bbb", "CCC.NS": "Ccc", "^BSESN": "BSE Sensex"}
+    old = pd.concat([_bars(s, days, 100.0) for s in names], ignore_index=True)
+    old["volume"] = 250_000.0
+    old = old[~((old["symbol"] == "AAA.NS") & (old["date"] == days[1]))]
+    monkeypatch.setattr(data, "INDICES", names)
+
+    def exchange(d):
+        x = pd.concat([_bars(s, [d], 101.0) for s in names if s != "^BSESN"], ignore_index=True)
+        x["volume"] = 3e8
+        return x
+
+    monkeypatch.setattr(data, "nse_index_closes", exchange)
+    out = data.repair_index_days(old).set_index(["symbol", "date"])
+    assert out.loc[("AAA.NS", days[1]), "close"] == 101.0                 # the skipped day
+    assert out.loc[("^NSEI", days[0]), "close"] == 100.0                  # an existing price is not touched
+    assert (out.drop("^BSESN", level=0)["volume"] == 3e8).all()
+    assert (out.loc["^BSESN", "volume"] == 250_000.0).all()               # not in NSE's file
+    assert not out.index.duplicated().any()
+    monkeypatch.setattr(data, "nse_index_closes", lambda d: (_ for _ in ()).throw(AssertionError("read again")))
+    assert len(data.repair_index_days(out.reset_index())) == len(out)     # nothing left to do: no download

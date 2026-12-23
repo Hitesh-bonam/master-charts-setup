@@ -1,6 +1,16 @@
 [
  {
   "d": "2026-12-23",
+  "t": "Links that open the right company",
+  "s": "Investing, TradingView, Screener, NSE and BSE links now go to the exact company, including SME and BSE-only stocks, whose names differ on other sites. The BSE list shows short names instead of number codes. Bonds, rights and funds no longer appear among the stocks."
+ },
+ {
+  "d": "2026-12-23",
+  "t": "Sharper bases, correct live percentages",
+  "s": "A breakout now has to hold three closes before it counts, and inner bases need cleaner higher lows, so fewer weak bases are numbered. Today's % on live prices is always measured from the last official close. Index cards show live prices, with full history and volumes. The filters on each screen now sit in two tidy rows."
+ },
+ {
+  "d": "2026-12-23",
   "t": "Search, more filters, combined screens and downloads",
   "s": "On every screen you can now find a stock by name, and see why it isn't there if it's missing. New filters: strength, results dates, filings, F&O and exchange surveillance. Cards show the last and next results, the newest filing that matters, F&O and surveillance labels, and how strong the industry is. Choose which measures you see under the charts. Combine two or more screens into one, or add a ready-made one, from + New screen. Download any list for Excel, or copy it for TradingView."
  },

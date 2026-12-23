@@ -663,6 +663,51 @@ def backfill_indices(df: pd.DataFrame, sessions: int = 520, min_bars: int = 400)
     return pd.concat([df, add], ignore_index=True)
 
 
+def repair_index_days(df: pd.DataFrame, sessions: int = 270, min_volume: float = 2e6) -> pd.DataFrame:
+    """Give every index each recent session, with the exchange's own volume.
+
+    Yahoo skips days of some indices and reports volumes in other units (thousands, or nothing). A day
+    with a missing bar or such a volume is read once from NSE's daily index file; a bar that is already
+    there keeps its prices and only gets the volume. The result stays in the price cache."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    tks = [tk for tk in INDICES if tk not in YAHOO_ONLY_INDICES]
+    ix = df[df["symbol"].isin(tks)]
+    cal = sorted(ix.loc[ix["symbol"] == "^NSEI", "date"].unique())[-sessions:]
+    if not cal:
+        return df
+    first = ix.groupby("symbol")["date"].min()
+    vol = {(s, d): v for s, d, v in zip(ix["symbol"], ix["date"], ix["volume"])}
+    no_volume = {"^INDIAVIX"}                                      # a volatility index trades nothing
+
+    def needs(tk, d) -> bool:
+        if tk not in first or d < first[tk]:
+            return False
+        return (tk, d) not in vol or (tk not in no_volume and not vol[(tk, d)] >= min_volume)
+
+    # one odd index alone is not worth a download: a day counts when a bar is missing or several volumes are off
+    days = [d for d in cal if any((tk, d) not in vol and needs(tk, d) for tk in tks) or sum(needs(tk, d) for tk in tks) > 3]
+    if not days:
+        return df
+    with ThreadPoolExecutor(6) as ex:
+        got = [g for g in ex.map(nse_index_closes, days) if len(g)]
+    if not got:
+        return df
+    new = pd.concat(got, ignore_index=True).dropna(subset=["close"])
+    new = new[[tk in first and d >= first[tk] for tk, d in zip(new["symbol"], new["date"])]]
+    have = [(s, d) in vol for s, d in zip(new["symbol"], new["date"])]
+    fix = {(s, d): v for s, d, v, h in zip(new["symbol"], new["date"], new["volume"], have)
+           if h and v > 1 and not vol[(s, d)] >= v * 0.5}            # (a volume in thousands is far below the real one)
+    add = new[[not h for h in have]]
+    if fix:
+        df = df.copy()
+        rows = df.index[df["symbol"].isin(tks) & df["date"].isin({d for _, d in fix})]
+        df.loc[rows, "volume"] = [fix.get((s, d), v) for s, d, v in
+                                  zip(df.loc[rows, "symbol"], df.loc[rows, "date"], df.loc[rows, "volume"])]
+    log.info("index history: %d missing bars added, %d volumes set to NSE's (%d days read)", len(add), len(fix), len(days))
+    return pd.concat([df, add], ignore_index=True) if len(add) else df
+
+
 def _fill_from_nse(df: pd.DataFrame, since: pd.Timestamp, want: set[str]) -> pd.DataFrame:
     """Add NSE bhavcopy bars for recent weekdays where Yahoo gave most stocks no price."""
     stock = df[~df["symbol"].str.startswith("^") & (df["date"] >= since)]
@@ -895,7 +940,7 @@ def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataF
             log.info("dropped %d unfinished bars for %s (the market has not closed yet)", n_before - len(df), today_ts.date())
     if dcfg.get("index_backfill", True):
         try:
-            df = backfill_indices(df)
+            df = repair_index_days(backfill_indices(df))
         except Exception as e:
             log.warning("index back-fill skipped: %s", e)
     cal = trading_calendar(df)

@@ -325,7 +325,7 @@ def scan_only(nse_isins: set, nse_symbols: set, start: str, end=None, workers: i
     med = v.groupby("code")["value"].transform(lambda x: x.rolling(20, min_periods=10).median())
     keep = set(v.loc[med >= ONLY_MIN_MED, "code"])
     linked = nse_linked_codes(nse_isins, end)
-    keep = {c_ for c_ in keep if c_ not in linked and is_equity_name(names.get(c_, ""))}
+    keep = {c_ for c_ in keep if c_ not in linked and is_share(c_, names.get(c_, ""), codes.get(c_))}
     log.info("BSE-only stocks ever liquid: %d", len(keep))
     sym = {}
     for c_ in sorted(keep):
@@ -359,8 +359,8 @@ def update_only(days_frames: list, nse_isins: set, nse_symbols: set) -> None:
         kept = b[b["code"].isin(sym)]
         if len(kept):
             new_rows.append(kept.assign(symbol=kept["code"].map(sym)))
-        for c_, v_, n_ in zip(b["code"], b["value"], b["name"]):
-            if c_ in sym or not is_equity_name(n_):
+        for c_, v_, n_, i_ in zip(b["code"], b["value"], b["name"], b["isin"]):
+            if c_ in sym or not is_share(c_, n_, i_):
                 continue
             w = (watch.get(c_) or [])[-19:] + [float(v_)]
             watch[c_] = w
@@ -390,9 +390,11 @@ def only_bars() -> tuple[pd.DataFrame, dict]:
         return pd.DataFrame(columns=["date", "symbol", "open", "high", "low", "close", "volume"]), {}
     d = pd.read_parquet(ONLY_FILE)
     meta = json.loads(ONLY_META.read_text(encoding="utf-8")) if ONLY_META.exists() else {}
-    names = {meta["symbols"][c]: n for c, n in meta.get("names", {}).items() if c in meta.get("symbols", {})}
+    syms = only_symbols()
+    d = d[d["symbol"].isin(set(syms.values()))]
+    names = {syms[c]: n for c, n in meta.get("names", {}).items() if c in syms}
     try:
-        splits = yahoo_splits({s_: yahoo_ticker(s_) for s_ in meta.get("symbols", {}).values()})
+        splits = yahoo_splits({s_: yahoo_ticker(s_) for s_ in syms.values()})
     except Exception as e:
         log.warning("Yahoo split lists unavailable: %s", e)
         splits = {}
@@ -525,6 +527,22 @@ def is_equity_name(name: str) -> bool:
     return bool(n) and not n[0].isdigit() and not any(k in n for k in _NOT_STOCK)
 
 
+def is_share(code: str, name: str = "x", isin: str | None = None) -> bool:
+    """A company's ordinary listing on BSE. Shares have codes starting with 5; 6 and 1 are block deals, 7 rights,
+    8 gold bonds, government securities and partly paid shares, 9 company bonds. Funds have an ISIN starting INF."""
+    return str(code).startswith("5") and not str(isin or "").startswith("INF") and is_equity_name(name)
+
+
+def only_symbols() -> dict:
+    """{BSE code: our symbol} of the BSE-only companies we keep, without the bonds, rights and funds in the saved list."""
+    if not ONLY_META.exists():
+        return {}
+    meta = json.loads(ONLY_META.read_text(encoding="utf-8"))
+    codes = json.loads(CODES_FILE.read_text()) if CODES_FILE.exists() else {}
+    names = meta.get("names", {})
+    return {c: s_ for c, s_ in meta.get("symbols", {}).items() if is_share(c, names.get(c) or s_, codes.get(c))}
+
+
 def nse_linked_codes(nse_isins: set, day=None) -> set:
     """BSE scrip codes whose CURRENT ISIN is on NSE (a split changes the ISIN, never the code)."""
     day = pd.Timestamp(day or pd.Timestamp.today()).normalize()
@@ -544,7 +562,7 @@ def clean_only(nse_isins: set, nse_symbols: set) -> int:
     linked = nse_linked_codes(nse_isins)
     names = meta.get("names", {})
     keep = {c: s_ for c, s_ in meta["symbols"].items()
-            if c not in linked and is_equity_name(names.get(c, s_)) and s_.rstrip(".B") not in nse_symbols
+            if c not in linked and is_share(c, names.get(c) or s_) and s_.rstrip(".B") not in nse_symbols
             and not s_.endswith(".B")}
     dropped = len(meta["symbols"]) - len(keep)
     meta["symbols"] = keep
