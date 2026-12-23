@@ -945,7 +945,7 @@
     for (const k of ["quad", "res", "news", "fo", "sv"]) $("#f-" + k).onchange = (e) => setF(k, e.target.value);
     $("#more-f").onclick = () => { S.moreF = !S.moreF; $("#f-more").hidden = !S.moreF; $("#more-f").classList.toggle("on", S.moreF); $("#more-f").setAttribute("aria-expanded", S.moreF); };
     let tq = null;
-    $("#scr-q").oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { S.scrQ.q = e.target.value; if (list.isConnected) drawList(); }, 150); };
+    $("#scr-q").oninput = (e) => { S.scrQ.q = e.target.value; clearTimeout(tq); tq = setTimeout(() => { if (list.isConnected) drawList(); }, 150); };   // kept at once: a price refresh may redraw the page
     const setM = () => {
       const off = $$("#meas [data-m]").filter((c) => !c.checked).map((c) => c.dataset.m);
       store.set("measures", { on: $("#meas-on").checked, off });

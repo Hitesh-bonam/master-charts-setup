@@ -65,7 +65,7 @@ indicators:
 bases:
   min_weeks: 2.0               # a base must be OLDER than this (weeks = sessions ÷ 5): 10+ sessions
   confirm_breakout: true       # a breakout needs the next close at/above the pivot too; else a failed poke raises the lid
-  confirm_sessions: 3          # ...for this many closes (a close back under the pivot within them = failed poke; 2 -> 3: better on all reference sets)
+  confirm_sessions: 5          # ...for this many closes (a close back under the pivot within them = failed poke), the week a breakout counts as fresh
   confirm_skip_mode: line      # ...unless it closed above the base's highest intraday high
   confirm_skip_line: base      # (every day of the base counts here; for young bases poke days are left out)
   confirm_skip_pct: 2.0        # (confirm_skip_mode: pct — the old rule: at least this % above the pivot)
