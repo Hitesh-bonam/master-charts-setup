@@ -34,6 +34,14 @@ def market_open(now: datetime) -> bool:
     return OPEN <= now.time() <= CLOSE
 
 
+# Yahoo keeps today's price of these NSE series under a name of its own: ACCPL-SM.NS, EMBASSY-RR.NS
+YAHOO_SERIES = {"SM": "-SM", "ST": "-SM", "RR": "-RR", "IV": "-IV"}
+
+
+def yahoo_name(symbol: str, series: str | None) -> str:
+    return symbol + (".BO" if series is None else YAHOO_SERIES.get(series, "") + ".NS")
+
+
 def tickers_from_site(site: str) -> tuple[dict[str, str], dict[str, float], str]:
     """{yahoo ticker: our symbol} for every stock on the published site, plus the indices; the
     exchange's last close of each, and the day of those closes."""
@@ -42,7 +50,7 @@ def tickers_from_site(site: str) -> tuple[dict[str, str], dict[str, float], str]
     out = {}
     for row in res["rows"]:
         s = row["s"]
-        out[(s + ".BO") if row.get("ser") is None else (s + ".NS")] = s
+        out[yahoo_name(s, row.get("ser"))] = s
     closes = {row["s"]: row["c"] for row in res["rows"] if row.get("c") and row.get("d", res["asof"]) == res["asof"]}
     for tk in INDICES:
         out[tk] = tk

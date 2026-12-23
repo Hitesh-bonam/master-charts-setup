@@ -58,3 +58,9 @@ def test_quotes_gives_up_after_the_last_wait(monkeypatch):
     monkeypatch.setattr(live.time, "sleep", slept.append)
     day, q = live.quotes({f"S{i}.NS": f"S{i}" for i in range(40)}, {}, "2026-12-22", batch=40, waits=(1, 2))
     assert (day, q, slept) == (None, {}, [1, 2])
+
+
+def test_yahoo_names_by_series():
+    from scanner.live import yahoo_name
+    assert [yahoo_name("X", s) for s in ("EQ", "BE", None, "SM", "ST", "RR", "IV")] == \
+        ["X.NS", "X.NS", "X.BO", "X-SM.NS", "X-SM.NS", "X-RR.NS", "X-IV.NS"]
