@@ -91,8 +91,9 @@ def build(days, names: dict, meta: dict, shares, bse_only_syms: dict | None = No
             bse_parts.append(b)
     if not nse_parts or not bse_parts:
         return None
-    nse = pd.concat(nse_parts).sort_values("date").drop_duplicates("isin", keep="last").set_index("isin")
-    bse = pd.concat(bse_parts).sort_values("date").drop_duplicates("isin", keep="last").set_index("isin")
+    # a split gives the share a new ISIN: keep one row per share, its latest
+    nse = pd.concat(nse_parts).sort_values("date").drop_duplicates("isin", keep="last").drop_duplicates("symbol", keep="last").set_index("isin")
+    bse = pd.concat(bse_parts).sort_values("date").drop_duplicates("isin", keep="last").drop_duplicates("code", keep="last").set_index("isin")
     code_sym = (bse_only_syms or {})
     taken = set(nse["symbol"]) | set(code_sym.values())        # a BSE short name another company has on NSE: show the code
     rows = []

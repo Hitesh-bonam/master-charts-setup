@@ -143,3 +143,21 @@ def test_exchange_lists_show_the_pages_move():
     rows = [mk("SPLIT", 3270.0, 16.16, "2026-12-23"), mk("OLD", 10.0, 3.0, "2026-12-22"), mk("NOPAGE", 5.0, 1.0, "2026-12-23")]
     same_move_as_pages(rows, close, "2026-12-23")
     assert [r[4] for r in rows] == [19.48, 3.0, 1.0]
+
+
+def test_a_split_does_not_list_the_share_twice(monkeypatch):
+    """Bosch's 1:10-style split gave it a new ISIN: the old row stayed beside the new one for five sessions."""
+    from scanner import exchange_lists as x
+    old = {"isin": "INE323A01026", "close": 54735.0, "prev": 56600.0}
+    new = {"isin": "INE323A01034", "close": 3270.0, "prev": 2736.75}
+    def day(d, key):
+        r = new if pd.Timestamp(d).day == 23 else old
+        other = {"isin": "INE000A01011", "close": 10.0, "prev": 10.0}
+        ids = {"symbol": ("BOSCHLTD", "OTHER")} if key == "symbol" else {"code": ("500530", "500001")}
+        return pd.DataFrame([{**q, "date": pd.Timestamp(d), "name": n, "value": 1.0, **{k: v[i] for k, v in ids.items()}}
+                             for i, (q, n) in enumerate(((r, "BOSCH"), (other, "OTHER")))])
+    monkeypatch.setattr(x, "nse_day", lambda d: day(d, "symbol"))
+    monkeypatch.setattr(x, "bse_day", lambda d: day(d, "code"))
+    out = x.build(["2026-12-22", "2026-12-23"], {}, {}, None)
+    assert [(r[0], r[2], r[3], r[8]) for r in sorted(out["rows"])] == [("BOSCHLTD", 3, 3270.0, "2026-12-23"), ("OTHER", 3, 10.0, "2026-12-23")]
+    assert out["counts"]["both"] == 2
