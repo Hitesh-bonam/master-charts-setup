@@ -572,6 +572,8 @@ def _adj_factors(dates: np.ndarray, close: np.ndarray, prev: np.ndarray, splits,
             d = pd.Timestamp(d)
             if upto is not None and d > pd.Timestamp(upto):
                 continue
+            if r < 0.05:             # Yahoo books a capital cut in a rescue plan as a 1:335 merger of shares (Sejal Glass);
+                continue             # the quoted price never moved that way
             adj[dates < d] /= r
         return adj
     step = np.ones(len(dates))

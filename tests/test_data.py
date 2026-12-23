@@ -272,3 +272,30 @@ def test_stock_file_before_index_file_keeps_nse_stocks(monkeypatch):
     assert asked == [["^NSEI"]] and suspects == ["SPLIT"] and data.PROVISIONAL_DAYS == {"2026-12-23"}
     monkeypatch.setattr(data, "download", lambda *a, **k: (_bars("^NSEI", [], 1.0), []))      # Yahoo has no index either
     assert data._recent_from_nse(cached, ["AAA", "SMECO", "^NSEI"], {"data": {}}) is None
+
+
+def test_old_highs_skip_bad_months_and_follow_the_daily_scale():
+    from scanner import data as d
+    m = pd.date_range("2006-01-01", periods=80, freq="MS")
+    close = pd.Series(60.0, index=m)
+    close["2006-04-01"], close["2007-12-01"], close["2008-03-01"] = 645.85, 89.12, 162.0
+    close["2007-11-01"], close["2008-01-01"] = 78.0, 75.0
+    vol = pd.Series(1000, index=m); vol["2008-03-01"] = 0
+    g = pd.DataFrame({"date": m, "close": close.values, "volume": vol.values})
+    hi = d.monthly_high(g, pd.Timestamp("2012-01-01"))
+    assert hi[:2] == ["2007-12-01", 89.12], "the lone spike and the month without trading don't count"
+    days = pd.bdate_range("2012-01-02", "2012-06-29")
+    bars = lambda s, c: pd.DataFrame({"date": days, "symbol": s, "close": c})
+    ath = {"SAME": hi, "SPLIT": hi, "NONE": None, "OLD": ["2007-12-01", 5.0]}
+    out = d.ath_on_daily_scale(ath, pd.concat([bars("SAME", 60.0), bars("SPLIT", 3.0)]))
+    assert out["SAME"][1] == 89.12 and abs(out["SPLIT"][1] - 89.12 / 20) < 1e-9
+    assert out["NONE"] is None and out["OLD"] == ath["OLD"] and ath["SPLIT"][1] == 89.12
+
+
+def test_weeks_listed_are_calendar_weeks():
+    from scanner.indicators import Panel
+    days = pd.bdate_range("2026-01-05", periods=60).delete([20, 21, 22])       # three holidays
+    c = pd.DataFrame({"A": range(1, 58), "B": [np.nan] * 10 + list(range(1, 48))}, index=days, dtype=float)
+    p = Panel({k: c for k in ("open", "high", "low", "close", "volume")}, {"indicators": {}, "universe": {}})
+    assert p.listed_days["A"].iloc[-1] == (days[-1] - days[0]).days
+    assert p.listed_days["B"].iloc[-1] == (days[-1] - days[10]).days and np.isnan(p.listed_days["B"].iloc[5])

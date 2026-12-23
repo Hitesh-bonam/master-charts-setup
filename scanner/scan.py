@@ -54,6 +54,7 @@ class StockMeasures:
             "turn": p.turn_med20.to_numpy(),
             "liquid": liq.to_numpy(),
             "listed": p.listed_sessions.to_numpy(),
+            "listedDays": p.listed_days.to_numpy(),
             "tt": p.trend_template.to_numpy(),
             "vol1050": p.vol1050.to_numpy(),
             "atr1050": p.atr1050.to_numpy(),
@@ -71,6 +72,7 @@ class StockMeasures:
             return (c / x - 1) * 100 if x and math.isfinite(x) else None
 
         listed = M["listed"][g, j]
+        days = M["listedDays"][g, j] if "listedDays" in M else listed * 1.4
         return {
             "rs": _r(M["rs"][g, j], 0),
             "rsMom": _r(M["rsMom"][g, j], 0),
@@ -84,7 +86,7 @@ class StockMeasures:
             "turn": _r(M["turn"][g, j], 2),
             "liquid": bool(M["liquid"][g, j]),
             "listedSess": int(listed) if math.isfinite(listed) else 0,
-            "listedWk": _r(listed / 5 if math.isfinite(listed) else None, 1),
+            "listedWk": _r(days / 7 if math.isfinite(days) else None, 1),      # calendar weeks
             "tt": int(bool(M["tt"][g, j])),
             "vol1050": _r(M["vol1050"][g, j], 2),
             "atr1050": _r(M["atr1050"][g, j], 2),

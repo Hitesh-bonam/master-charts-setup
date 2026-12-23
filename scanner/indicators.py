@@ -161,6 +161,15 @@ class Panel:
         return self.close.notna().cumsum().where(self.close.notna())
 
     @cached_property
+    def listed_days(self) -> pd.DataFrame:
+        """Calendar days since the first bar. BananaPatterns' "weeks listed" are calendar weeks: KSH International
+        (listed 23 Dec 2025) left its IPO base screen between 4 and 11 Dec 2026, at 50 weeks."""
+        has = self.close.notna()
+        day = pd.Series((self.dates - self.dates[0]).days.astype(float), index=self.dates)
+        first = has.idxmax().map(day)
+        return pd.DataFrame(day.to_numpy()[:, None] - first.to_numpy(dtype=float)[None, :], index=self.dates, columns=self.symbols).where(has)
+
+    @cached_property
     def mcap_cr(self) -> pd.DataFrame:
         """Market cap in ₹ crore = today's share count x close (approximate further back)."""
         return self.close * (self.shares.values[None, :] / 1e7)

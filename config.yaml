@@ -29,6 +29,7 @@ universe:
   # lower the liquidity floor without a re-run.
   keep_min_turnover_cr: 0.25
   keep_min_mcap_cr: 100
+  keep_thin_if_listed: true    # ...but a stock that hardly trades now stays while one of its last-12-month breakouts passed a screen
   meta_refresh_days: 30        # refresh sector / industry / share count monthly (they rarely change)
   meta_time_budget_sec: 90     # daily runs spend at most this long on metadata; the rest waits a day (0 = no limit)
   meta_max_per_run: 900        # cap yfinance .info calls per run (keeps runs fast)
@@ -120,7 +121,7 @@ bases:
 #   vs50/vs200  % above the 50 / 200-day SMA
 #   fromHigh    % below the 52-week high
 #   aboveLow    % above the 52-week low
-#   listedWk    weeks since listing
+#   listedWk    calendar weeks since listing
 #   tt          1 when the full Minervini trend template passes
 #   tcount      number of contractions (zigzag) in the base
 #   tdecr       1 when every contraction is shallower than the one before
@@ -161,7 +162,7 @@ screens:
     blurb: "A young company's first proper base after listing."
     ignore_history_floor: true
     rules:
-      listedWk: [1, 50]
+      listedWk: [1, 50]           # calendar weeks
       baseWk: [3, null]
       baseDepth: [1, 35]
       vs50: [0, null]

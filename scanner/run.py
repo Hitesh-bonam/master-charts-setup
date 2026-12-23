@@ -34,7 +34,7 @@ from .config import (ATH_FILE, DOCS, HISTORY_DIR, HOLIDAYS_FILE, INDEX_MEMBERS_F
                      setup_logging)
 from .indicators import Panel
 from .scan import M_FIELDS, PO_KEYS, SM_FIELDS, StockMeasures, _r, analyze_symbol, build_row
-from .stages import STAGES, all_stages
+from .stages import STAGES, all_stages, stock_stages
 
 log = logging.getLogger("scanner")
 
@@ -131,10 +131,11 @@ def _scan_one(sym):
     last = len(res["arr"]["c"]) - 1
     s_now = res["stock_at"](last)
     mc = s_now.get("mcap")
+    thin = ((s_now.get("turn") or 0) < u.get("keep_min_turnover_cr", 0.25)
+            or (mc is not None and mc < u.get("keep_min_mcap_cr", 100)))
     if (g0 + last < c["n_dates"] - 5                                   # not traded in the last week
-            or (s_now.get("turn") or 0) < u.get("keep_min_turnover_cr", 0.25)
-            or (mc is not None and mc < u.get("keep_min_mcap_cr", 100))
-            or (s_now.get("price") or 0) < min(u["min_price"], 10)):
+            or (s_now.get("price") or 0) < min(u["min_price"], 10)
+            or (thin and not u.get("keep_thin_if_listed", True))):
         return b_days, s_days, cands, None, None
     m = c["meta"].get(sym) or {}
     bands = c["bands"]
@@ -146,7 +147,10 @@ def _scan_one(sym):
         "ix": c["member_of"].get(sym, []),
         "lst": c["listed"].get(sym),
     }
-    return b_days, s_days, cands, _clean_nan(build_row(sym, res, info)), chart_payload(res, cfg)
+    row = _clean_nan(build_row(sym, res, info))
+    if thin and not any(stock_stages(row, scfg, cfg) for scfg in cfg["screens"].values()):
+        return b_days, s_days, cands, None, None       # hardly traded now, and no screen found it in the last 12 months
+    return b_days, s_days, cands, row, chart_payload(res, cfg)
 
 
 def _scan_all(symbols, ctx, workers):
@@ -359,6 +363,7 @@ def main(argv=None):
             names.update({s_: only_names.get(s_) or s_ for s_ in extra})
             bse_only_syms = set(extra)
             log.info("BSE-only stocks added: %d", len(extra))
+    ath = data_mod.ath_on_daily_scale(ath, stocks)
     if cfg["data"].get("one_scale", True):
         stocks, rescaled = data_mod.true_scale(stocks)
         stocks = data_mod.official_special_sessions(stocks)      # after true_scale: it needs both sides on one scale

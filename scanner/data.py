@@ -975,24 +975,58 @@ def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataF
     return df
 
 
+def monthly_high(g: pd.DataFrame, start: pd.Timestamp) -> list | None:
+    """[month, highest monthly close before `start`, {month: close} of the first months after it] from one stock's
+    monthly bars. Months without trading, and a lone month far above both its neighbours, are bad data
+    (Tata Steel: 645.85 in April 2006 between 60 and 53; Morepen: 162.04 for years of no trading)."""
+    g = g.sort_values("date")
+    c = g["close"]
+    lone = (c > 2.5 * c.shift(1).fillna(np.inf)) & (c > 2.5 * c.shift(-1).fillna(np.inf))
+    old = g[(g["date"] < start) & (g["volume"] > 0) & ~lone]
+    if old.empty:
+        return None
+    i = old["close"].idxmax()
+    after = g[(g["date"] >= start) & (g["date"] < start + pd.DateOffset(months=6)) & (g["close"] > 0)]
+    return [old.loc[i, "date"].strftime("%Y-%m-%d"), round(float(old.loc[i, "close"]), 4),
+            {d.strftime("%Y-%m"): round(float(x), 4) for d, x in zip(after["date"], after["close"])}]
+
+
+def ath_on_daily_scale(ath: dict, df: pd.DataFrame) -> dict:
+    """The old monthly highs moved to the scale of our daily bars: Yahoo adjusts its monthly and daily history
+    differently (Swan Defence: 21,725 against 396 for the same month), and a split after the high was stored
+    changes only the daily bars. Both are compared on the first months they share."""
+    ref = {s: v[2] for s, v in ath.items() if v and len(v) > 2 and v[2]}
+    if not ref:
+        return ath
+    first = pd.Timestamp(min(m for r in ref.values() for m in r))
+    d = df[(df["date"] >= first) & (df["date"] < first + pd.DateOffset(months=6))]
+    d = d[d["symbol"].astype(str).isin(ref)].sort_values("date")
+    last = d.assign(symbol=d["symbol"].astype(str), m=d["date"].dt.strftime("%Y-%m")).groupby(["symbol", "m"])["close"].last().to_dict()
+    out, moved = dict(ath), 0
+    for s, r in ref.items():
+        k = [last[(s, m)] / c for m, c in r.items() if c > 0 and last.get((s, m), 0) > 0]
+        k = float(np.median(k)) if k else 1.0
+        if np.isfinite(k) and abs(k - 1) > 0.03:
+            out[s] = [ath[s][0], float(ath[s][1]) * k, *ath[s][2:]]
+            moved += 1
+    log.info("all-time highs from before the daily history: %d moved to the daily scale", moved)
+    return out
+
+
 def fetch_ath_before_start(symbols: list[str], cfg: dict) -> dict:
     """Highest monthly close before data.start (true all-time highs for old listings). Cached."""
     cache = json.loads(ATH_FILE.read_text(encoding="utf-8")) if ATH_FILE.exists() else {}
     if not cfg["data"].get("ath_before_start", True):
         return cache
-    todo = [s for s in symbols if s not in cache and not s.startswith("^")]
+    # (an entry of two values is from before the reference months were stored: fetch it again)
+    todo = [s for s in symbols if not s.startswith("^") and (s not in cache or (cache[s] and len(cache[s]) < 3))]
     if not todo:
         return cache
     start = pd.Timestamp(cfg["data"].get("start", "2012-01-01"))
     log.info("all-time highs: fetching monthly history for %d symbols", len(todo))
     df, failed = download(todo, cfg, period="max", interval="1mo", label="ath")
     for sym, g in df.groupby("symbol"):
-        g = g[g["date"] < start]
-        if g.empty:
-            cache[sym] = None
-        else:
-            i = g["close"].idxmax()
-            cache[sym] = [g.loc[i, "date"].strftime("%Y-%m-%d"), round(float(g.loc[i, "close"]), 2)]
+        cache[sym] = monthly_high(g, start)
     for sym in todo:
         cache.setdefault(sym, None)
     ATH_FILE.write_text(json.dumps(cache), encoding="utf-8")
