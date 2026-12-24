@@ -2440,6 +2440,9 @@
 "shares": 18747470,
 "ts": "2026-12-12"
 },
+"APPLCONTNR": {
+"tried": "2026-12-24"
+},
 "APRAMEYA": {
 "nse_shares": 19040000,
 "tried": "2026-12-12"
@@ -5876,6 +5879,9 @@
 "sector": "Industrials",
 "shares": 5921666,
 "ts": "2026-12-12"
+},
+"CARLINDIA": {
+"tried": "2026-12-24"
 },
 "CARRARO": {
 "industry": "Auto Parts",
@@ -13602,6 +13608,9 @@
 "sector": "Real Estate",
 "shares": 2882902834,
 "ts": "2026-12-11"
+},
+"HOTELPOLO": {
+"tried": "2026-12-24"
 },
 "HPAL": {
 "industry": "Specialty Chemicals",
@@ -33565,6 +33574,9 @@
 "sector": "Consumer Cyclical",
 "shares": 30582000,
 "ts": "2026-12-12"
+},
+"UJINPHARMA": {
+"tried": "2026-12-24"
 },
 "UJJIVAN": {
 "tried": "2026-12-12"
