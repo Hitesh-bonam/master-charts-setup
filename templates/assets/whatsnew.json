@@ -1,6 +1,11 @@
 [
  {
   "d": "2026-12-24",
+  "t": "Breakouts that failed fast are listed",
+  "s": "A stock that closed over its pivot, fell back and then broke down now shows under Played out. Before, it disappeared from the lists. A breakout is also confirmed as soon as it closes above its base's highest high."
+ },
+ {
+  "d": "2026-12-24",
   "t": "One click to the stock on Investing.com",
   "s": "The Investing button on a stock's page now goes straight to Investing.com, never through another search site. Where the company's page address is known it opens that page; for the rest the button says Investing search and opens Investing.com's own search with the company already found."
  },

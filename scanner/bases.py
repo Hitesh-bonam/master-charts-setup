@@ -24,7 +24,8 @@ MEASURES (for a base that started on day s, judged on day t)
 * squats     days whose high went above the pivot but closed back under it
 * shakeouts  a new base low that closed back above the old low and was never closed under again
 * contractions  zigzag swings (bases.zigzag_pct) from swing high to swing low inside the base
-* failed poke   a close above the pivot that closed back under it the next session (the base goes on)
+* failed poke   a close above the pivot that closed back under it the next session (the base goes on); if the
+                base then breaks down before any higher close, that poke was its breakout after all
 """
 from __future__ import annotations
 
@@ -114,6 +115,7 @@ class Walk:
     stack: list = field(default_factory=list)       # [(s, pivot)] open bases at the end, bottom first
     fpokes: list = field(default_factory=list)      # (d, s, old pivot): failed pokes of valid bases
     info: dict = field(default_factory=dict)        # (s, b) -> parent's low before the base began
+    died: dict = field(default_factory=dict)        # (s, b) -> day the base broke down (a poke that stands as its breakout)
 
 
 class Engine:
@@ -192,6 +194,13 @@ class Engine:
         # a breakout whose next close is higher still is confirmed at once (no hold / follow-through checks)
         self.next_higher = bool(bcfg.get("confirm_next_higher", False))
         self.nh_mode = str(bcfg.get("confirm_next_higher_mode", "all"))   # all | inner (innermost base only) | line   # old bases too: lid rises under the line
+        # a close above the base's highest intraday high within this many sessions, with no close back under the lid
+        # before it, confirms the breakout (0 = only the next close can, see confirm_next_higher)
+        self.clear_n = int(bcfg.get("confirm_clears_high_sessions", 0))
+        # a failed poke counts as the breakout after all when the base then breaks down before a higher close
+        self.dead_poke = bool(bcfg.get("poke_stands_if_base_dies", False))
+        self.dead_clean = float(bcfg.get("dead_poke_clean_pct", -100.0))   # ...a base whose closes stayed this % over the outer base's low
+        self.dead_lvl = int(bcfg.get("dead_poke_max_level", 99))           # ...and that is nested at most this deep
         self.skip_mode = str(bcfg.get("confirm_skip_mode", "pct"))   # pct | line | either | both
         self.first_n = int(bcfg.get("young_high_first_days", 2))
         self.skip_line = str(bcfg.get("confirm_skip_line", self.yh_mode))   # which line (see young_high_line)
@@ -278,19 +287,20 @@ class Engine:
         bo, cr = res.breakouts, res.crosses
 
         def ok(k: int, e: int) -> bool:
-            s = st_s[k]
-            if st_pl[k] == math.inf:
+            if self.hl_dynamic and self.higher_low and abs(st_pl[k]) != math.inf and st_s[k] + 1 <= e:
+                return dyn_valid(e)[k]         # measure against the base that is below it now
+            return holds(st_s[k], st_pl[k], e)
+
+        def holds(s: int, pl: float, e: int) -> bool:
+            """is a base that began on day s, with the outer base's low at pl, still a base on day e?"""
+            if pl == math.inf:
                 return False
-            if not self.higher_low:
+            if not self.higher_low or pl == -math.inf or s + 1 > e:
                 return True
-            if st_pl[k] == -math.inf or s + 1 > e:
-                return True
-            if self.hl_dynamic:                # measure against the base that is below it now
-                return dyn_valid(e)[k]
             low = rq.q(max(s + 1, 0), e)
-            if low <= st_pl[k] * hl_tol(s):
+            if low <= pl * hl_tol(s):
                 return False
-            line = st_pl[k] * self.hl_run_pct
+            line = pl * self.hl_run_pct
             return not (self.hl_run and low < line and stays_under(max(s + 1, 0), e, line))
 
         def stays_under(a: int, e: int, line: float) -> bool:
@@ -339,9 +349,19 @@ class Engine:
                         near = st_p[j]
             return cnt, near
 
+        poked: list = []                       # failed pokes not settled yet: (poke's close, parent's low, breakout)
+
         for t in range(self.n):
             ct, ht = c[t], h[t]
             spawn = False
+            if poked:                          # a higher close: the base carried on; broken down: the poke was its breakout
+                poked = [x for x in poked if ct <= x[0]]
+                for x in [x for x in poked if not holds(x[2][0], x[1], t)]:
+                    poked.remove(x)
+                    bo.append(x[2])
+                    res.info[(x[2][0], x[2][2])] = x[1]
+                    res.died[(x[2][0], x[2][2])] = t
+                    res.fpokes = [f for f in res.fpokes if (f[1], f[0]) != (x[2][0], x[2][2])]   # no longer a failed poke
             if record_crosses and st_p and st_p[-1] < ht:
                 k = len(st_p) - 1
                 while k >= 0 and st_p[k] < ht:
@@ -411,7 +431,13 @@ class Engine:
                 nh_ok = self.next_higher and t + 1 < self.n and c[t + 1] > ct
                 nh_mode = self.nh_mode
                 nh = lambda k: nh_ok and t - st_s[k] >= ya and (nh_mode == "all" or (nh_mode == "inner" and k == seg[0]) or (nh_mode == "line" and c[t + 1] > sline(k)))
-                failed = [k for k in crossed if nx is not None and not nh(k)
+                def clears(k):
+                    top = sline(k)
+                    for x in c[t + 1:t + 1 + self.clear_n]:
+                        if x < st_p[k] or x > top:
+                            return x > top
+                    return False
+                failed = [k for k in crossed if nx is not None and not nh(k) and not (t - st_s[k] >= ya and clears(k))
                           and (nxk(k) < st_p[k] * self.conf_tol or (no_ft and t - st_s[k] >= ya))
                           and t - st_s[k] >= self.poke_age
                           and not (yend and t - st_s[k] < ya)
@@ -429,6 +455,14 @@ class Engine:
                     if out:
                         stays = lambda k: t - st_s[k] >= ya or st_s[k] <= min(out)
                         raised, failed = [k for k in raised if stays(k)], [k for k in failed if stays(k)]
+                if self.dead_poke:
+                    for k in pokes:
+                        if t - st_s[k] >= ms and ok(k, t - 1):
+                            cnt, near = enclosing(k, t - 1)
+                            if cnt + 1 > self.dead_lvl or (abs(st_pl[k]) != math.inf and self.rq_close_min.q(
+                                    max(st_s[k] + 1, 0), t - 1) < st_pl[k] * (1 + self.dead_clean / 100)):
+                                continue
+                            poked.append((ct, st_pl[k], (st_s[k], st_p[k], t, cnt + 1, near)))
                 carry = [k for k in failed + raised if st_pl[k] != math.inf and ok(k, t - 1)]
                 keep = min(carry) if carry else None           # the oldest real base carries on
                 if keep is not None and keep in pokes:
@@ -491,6 +525,8 @@ class Engine:
                 self.trace.setdefault(st_s[k], []).append((self.n - 1, "open" if ok(k, self.n - 1) else
                                                            ("open-nonpeak" if st_pl[k] == math.inf else "open-hl-invalid"),
                                                            round(st_p[k], 2), None))
+        if self.dead_poke:
+            bo.sort(key=lambda x: x[2])        # (stable: same-day breakouts keep their order)
         res.stack = [(s_, p_) for k, (s_, p_) in enumerate(zip(st_s, st_p)) if ok(k, self.n - 1)]
         if self.spawn != "none":
             # a base born on a failed poke shares its pivot with the base whose lid it raised; when both

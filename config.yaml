@@ -104,6 +104,13 @@ bases:
   followthrough_pct: 0.75      # ...by this %, else it only raises the lid (0.75-1% best on all four reference sets)
   confirm_next_higher: true    # ...unless the next close is higher still and above the base's highest intraday high: then it is confirmed at once
   confirm_next_higher_mode: line   # (all = any higher next close; inner = innermost base only) — line: 610 -> 625 same-day starts
+  confirm_clears_high_sessions: 10 # ...or a close above that high comes within 10 sessions, before any close back under the lid (all 13
+                               # such closes in the reference tables are their breakouts, none a poke: 652 -> 662 bases found, 10 fewer only we list)
+  # A poke whose base then breaks down (closes under the outer base's low before any higher close) was its breakout: it
+  # shows as played out. Only for bases that had stayed above that low, nested at most 3 deep (662 -> 674 bases found, 4 more only we list)
+  poke_stands_if_base_dies: true
+  dead_poke_clean_pct: 0
+  dead_poke_max_level: 3
   zigzag_pct: 4
   zigzag_atr_mult: 2.0                # swing size used to count contractions inside a base
   count_reset: 12m             # B1, B2 ... count the breakouts of the last 12 months (sma200 = since the last close under the 200-day)

@@ -2527,7 +2527,7 @@
       <table class="t">${Object.entries(F).map(([k, [tt, u, d]]) => `<tr><td><b>${esc(tt)}</b>${u ? ` <span class="muted">(${esc(u)})</span>` : ""}</td><td>${esc(d)}</td></tr>`).join("")}</table>
       <h3>Marks on the charts</h3><ul>
         <li><b>Squat</b> (hollow amber ring): the day's high went above the pivot but the close fell back under it.</li>
-        <li><b>Failed poke</b> (red dot): closed above the base's highest close, never cleared its highest high, and closed back inside within 10 sessions.</li>
+        <li><b>Failed poke</b> (red dot): closed above the base's highest close, never cleared its highest high, and closed back inside within 10 sessions. If the base then breaks down before the price closes higher, that close counts as its breakout after all, and the stock shows under Played out.</li>
         <li><b>Shakeout</b> (blue dot under the candle): undercut the base's low, closed back above it, and was never closed under again.</li>
         <li><b>HVQ / HVY / HVE</b>: the highest volume of the quarter / the year / ever.</li></ul>
       <h3>Every screen's rules</h3>${Object.entries(scr).map(([k, v]) => `<p><b>${esc(k)}</b> — ${esc(v.blurb || "")}<br><span class="muted tiny">${esc(v.combine ? `${v.mode === "all" ? "On all of" : "On any of"}: ${v.combine.join(", ")}` : ruleTxt(v.rules || {}))}</span></p>`).join("")}

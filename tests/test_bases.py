@@ -247,3 +247,44 @@ def test_outer_breakout_ends_the_young_base_inside_it():
     w, old = walk(True), walk(False)
     assert 71 not in [s for s, p in w.stack], "it ended with the outer breakout"
     assert 71 in [s for s, p in old.stack], "with the rule off it would live on"
+
+
+def _bo(closes, highs=None, **rules):
+    arr = make_arr(closes, spread=0.001)
+    for i, x in (highs or {}).items():
+        arr["h"][i] = x
+    e = Engine(arr, {**CFG, "bases": {**CFG["bases"], **rules}})
+    return e.walk(), e
+
+
+def test_clearing_the_base_high_before_falling_under_the_lid_confirms_a_breakout():
+    """A close over the lid (100) but under the base's highest high (102): two closes later it clears that high without
+    having closed under the lid. That is the breakout, even though the week then ends under the lid."""
+    up = list(np.linspace(60, 100, 60))
+    base = [97, 95, 93, 92, 93, 94, 95, 96, 97, 98, 98.5, 99]
+    closes = up + base + [101, 100.5, 103, 98, 97, 96, 95, 94, 93, 92]
+    b = len(up) + len(base)
+    day = lambda n: [x[2] for x in _bo(closes, {len(up) + 2: 102}, confirm_clears_high_sessions=n)[0].breakouts if x[0] == len(up) - 1]
+    assert day(0) != [b] and day(10) == [b]
+    back = up + base + [101, 99.5, 103, 98, 97, 96, 95, 94, 93, 92]           # back under the lid first: only a poke
+    assert b not in [x[2] for x in _bo(back, {len(up) + 2: 102}, confirm_clears_high_sessions=10)[0].breakouts]
+
+
+def test_a_poke_stands_as_the_breakout_when_the_base_then_breaks_down():
+    """An inner base (lid 95) in an outer one (lid 100, low 80): it pokes over 95, falls back, and then closes under the
+    outer base's low without a higher close. The base is gone, so the poke was its breakout (it shows as played out)."""
+    up = list(np.linspace(60, 100, 60))
+    fall = list(np.linspace(98, 80, 8)) + list(np.linspace(82, 95, 8))
+    inner = [93, 91, 90, 89, 90, 91, 92, 93, 94, 94.2, 94.5, 94.6]
+    head = up + fall + inner
+    s, b = len(up) + len(fall) - 1, len(head)
+    hi = {s + 3: 96.5}                                                        # the poke stays under the base's highest high
+    down = head + [95.6, 94, 92, 88, 84, 78, 74, 72, 71, 70]
+    has = lambda c, on: (s, b) in [(x[0], x[2]) for x in _bo(c, hi, poke_stands_if_base_dies=on)[0].breakouts]
+    assert not has(down, False) and has(down, True)
+    w, _ = _bo(down, hi, poke_stands_if_base_dies=True)
+    assert w.died[(s, b)] > b and (b, s) not in [(x[0], x[1]) for x in w.fpokes]       # ...and has no failed-poke dot
+    held = head + [95.6, 94, 92, 91, 90, 91, 92, 93, 94, 95]                  # the base goes on: still only a poke
+    assert not has(held, True)
+    regained = head + [95.6, 94, 92, 93, 97, 96.8, 97.2, 97.4, 98, 78, 74, 72]   # a higher close first: the base had carried on
+    assert not has(regained, True)
