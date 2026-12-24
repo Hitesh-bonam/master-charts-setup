@@ -1,5 +1,10 @@
 [
  {
+  "d": "2026-12-24",
+  "t": "Small fixes",
+  "s": "Re-arming a price alert now waits for the next time it happens instead of firing again on the same candle. The backtest explains settings it can't run. Lord's Mark's chart no longer shows a false 99% fall."
+ },
+ {
   "d": "2026-12-23",
   "t": "One click to the stock on Google Finance",
   "s": "The new Google Finance button opens the stock's own page straight away. SME stocks, which Google doesn't have, open on Screener.in. Investing.com only allows a search, so that button is now called Find on Investing."

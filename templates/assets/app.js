@@ -1441,7 +1441,8 @@
     }));
     $$("#tfm button").forEach((b) => (b.onclick = () => setTf(b.dataset.k)));
     $$("#navb button").forEach((b) => (b.onclick = () => cvRef.cv._nav && cvRef.cv._nav(b.dataset.n)));
-    $("#fs").onclick = () => { const c = $("#bigcard"); if (document.fullscreenElement) document.exitFullscreen(); else if (c.requestFullscreen) c.requestFullscreen(); };
+    if (!document.fullscreenEnabled) $("#fs").style.display = "none";      // iPhones have no full screen for a page element
+    $("#fs").onclick = () => { const c = $("#bigcard"); (document.fullscreenElement ? document.exitFullscreen() : c.requestFullscreen()).catch(() => {}); };
     document.onfullscreenchange = () => setTimeout(draw, 120);
     $("#bss").onchange = (e) => { opts.showBases = e.target.checked; draw(); };
     $("#cons").onchange = (e) => { opts.showCons = e.target.checked && tfm === "D"; draw(); };
@@ -1969,9 +1970,14 @@
         target_pct: num("#o-tgt"), hold_sessions: num("#o-hold"), squat_exit: $("#o-sq").checked, cost_pct: +v("#o-cost"), capital: +v("#o-cap"), positions: Math.max(1, +v("#o-pos")), sizing: v("#o-size"),
         risk_pct: +v("#o-risk"), cap_pct: +v("#o-capp"), turnover_pct: num("#o-turn"), from: v("#o-from"), to: v("#o-to") };
     };
+    // settings that can't be run, in words
+    const wrong = (opt) => (!opt.stop_pct && !opt.line ? "Pick a stop, a line exit, or both — otherwise trades never close."
+      : !(opt.capital > 0) ? "Enter a starting capital above ₹0."
+      : !(opt.cost_pct >= 0 && opt.cost_pct < 100) ? "The cost per order must be between 0% and 100%."
+      : opt.from && opt.to && opt.from > opt.to ? "The From date is after the To date." : "");
     const runIt = () => {
-      const opt = read();
-      if (!opt.stop_pct && !opt.line) { $("#bt-out").innerHTML = `<p class="neg">Pick a stop, a line exit, or both — otherwise trades never close.</p>`; return; }
+      const opt = read(), no = wrong(opt);
+      if (no) { $("#bt-out").innerHTML = `<p class="neg">${no}</p>`; return; }
       store.set("bt_opts", opt);
       const t0 = performance.now();
       const res = BT.run(Fd, opt);
@@ -1979,8 +1985,8 @@
     };
     $("#o-run").onclick = runIt;
     $("#o-cmp").onclick = async () => {
-      const opt = read();
-      if (!opt.stop_pct && !opt.line) { $("#bt-out").innerHTML = `<p class="neg">Pick a stop, a line exit, or both — otherwise trades never close.</p>`; return; }
+      const opt = read(), no = wrong(opt);
+      if (no) { $("#bt-out").innerHTML = `<p class="neg">${no}</p>`; return; }
       const out = $("#bt-out");
       const rows = [];
       for (const [name, v] of presets) {
@@ -2669,6 +2675,7 @@
     return b.h >= L ? "touched it and closed back below" : "closed below it";
   }
   const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const dayAfter = (d) => new Date(Date.parse(d + "T00:00:00Z") + 864e5).toISOString().slice(0, 10);   // the candle that already fired must not fire again
   const paList = () => store.get("palerts", []);
   const paSave = (l) => { store.set("palerts", l); updatePaCount(); };
   function updatePaCount() { const el = $("#pa-count"); if (el) { const n = paList().filter((a) => a.hit && !a.seen).length; el.textContent = n ? n : ""; } fitNav(); }
@@ -2736,7 +2743,7 @@
         <td class="pa-v-cond">${esc(PA_COND[a.cond] ? PA_COND[a.cond][0] : a.cond)}</td><td class="num pa-v-lvl"><b>${inr(a.lvl)}</b></td>
         <td class="num">${inr(px)}${liveQ(a.s) ? ' <span class="muted tiny">live</span>' : ""}</td><td class="num ${dist === null ? "" : Math.abs(dist) < 2 ? "neg" : ""}">${dist === null ? "—" : pct(dist, 1)}</td>
         <td class="pa-v-msg">${esc(a.msg || "")}</td><td class="tiny">${esc(dShort(a.from))}</td><td>${st}</td>
-        <td class="pa-act"><button class="btn small pa-edit">Edit</button>${a.hit ? '<button class="btn small pa-rearm" title="Watch again from today">Re-arm</button>' : ""}<button class="btn small pa-del" title="Delete">🗑</button></td></tr>`;
+        <td class="pa-act"><button class="btn small pa-edit">Edit</button>${a.hit ? '<button class="btn small pa-rearm" title="Watch for the next time it happens">Re-arm</button>' : ""}<button class="btn small pa-del" title="Delete">🗑</button></td></tr>`;
     };
     const nHit = l.filter((a) => a.hit).length;
     app().innerHTML = `<h1>Price alerts</h1>
@@ -2789,7 +2796,7 @@
     $$(".pa-t tr[data-id]").forEach((tr) => {
       const id = tr.dataset.id, a = l.find((x) => x.id === id);
       $(".pa-del", tr).onclick = () => { if (confirm(`Delete the alert on ${a.s} at ₹${a.lvl}?`)) { upd(id, (x, l2) => l2.splice(l2.indexOf(x), 1)); priceAlertsPage(q); } };
-      const ra = $(".pa-rearm", tr); if (ra) ra.onclick = () => { upd(id, (x) => { x.hit = null; x.seen = true; x.from = todayIST(); x.thru = ""; }); checkPriceAlerts().then(() => priceAlertsPage(q)); };
+      const ra = $(".pa-rearm", tr); if (ra) ra.onclick = () => { upd(id, (x) => { const t = todayIST(); x.from = x.hit && x.hit.d >= t ? dayAfter(x.hit.d) : t; x.hit = null; x.seen = true; x.thru = ""; }); checkPriceAlerts().then(() => priceAlertsPage(q)); };
       $(".pa-edit", tr).onclick = () => {
         $(".pa-v-cond", tr).innerHTML = condSel(a.cond);
         $(".pa-v-lvl", tr).innerHTML = `<input class="pa-e-lvl" type="number" step="0.05" value="${a.lvl}" style="width:100px">`;

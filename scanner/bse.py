@@ -584,14 +584,18 @@ def _adj_factors(dates: np.ndarray, close: np.ndarray, prev: np.ndarray, splits,
 
 
 def _band_breaks(dates: np.ndarray, o: np.ndarray, c: np.ndarray, down: float = 0.3, up: float = 0.4,
-                 max_gap_days: int = 10) -> np.ndarray:
+                 max_gap_days: int = 10, relist: float = 0.02) -> np.ndarray:
     """Extra multiplier for one-day moves no BSE price band allows (BSE-only stocks trade in 2–20% bands):
     a split or bonus the split list missed. The history before it is scaled by (that day's open ÷ the
-    close before), so the day keeps only its own intraday move. Moves after a long suspension are left alone."""
+    close before), so the day keeps only its own intraday move. Moves after a long suspension are left alone,
+    unless the stock came back at under `relist` of its old price: a rescue plan's share merger that the split list
+    books but the price never followed (Lord's Mark: 669.70, a 1:20 merger on paper = 13,394, relisted at 60)."""
     dates = pd.DatetimeIndex(dates)
     step = np.ones(len(c))
     for t in range(1, len(c)):
-        if not (c[t - 1] > 0 and o[t] > 0) or (dates[t] - dates[t - 1]).days > max_gap_days:
+        if not (c[t - 1] > 0 and o[t] > 0):
+            continue
+        if (dates[t] - dates[t - 1]).days > max_gap_days and o[t] / c[t - 1] >= relist:
             continue
         r = c[t] / c[t - 1] - 1
         if r < -down or r > up:

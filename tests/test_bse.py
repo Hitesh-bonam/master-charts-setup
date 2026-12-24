@@ -161,3 +161,13 @@ def test_a_split_does_not_list_the_share_twice(monkeypatch):
     out = x.build(["2026-12-22", "2026-12-23"], {}, {}, None)
     assert [(r[0], r[2], r[3], r[8]) for r in sorted(out["rows"])] == [("BOSCHLTD", 3, 3270.0, "2026-12-23"), ("OTHER", 3, 10.0, "2026-12-23")]
     assert out["counts"]["both"] == 2
+
+
+def test_relisting_far_under_a_paper_merger_is_not_a_crash():
+    """Lord's Mark: 669.70, suspended, a 1:20 merger on the split list (13,394), relisted at 60."""
+    d = pd.to_datetime(["2025-10-15", "2025-10-16", "2026-07-10", "2026-07-13"]).values
+    f = bse._band_breaks(d, np.array([13000.0, 13394, 60, 63]), np.array([13000.0, 13394, 63, 66]))
+    assert np.isclose(13394 * f[1], 60) and f[2] == f[3] == 1
+    # an ordinary relisting after a long suspension keeps its real move
+    f = bse._band_breaks(d, np.array([130.0, 130, 55, 52]), np.array([130.0, 130, 52, 53]))
+    assert (f == 1).all()
