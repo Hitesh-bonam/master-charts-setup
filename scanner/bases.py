@@ -174,6 +174,9 @@ class Engine:
         self.young_high = bool(bcfg.get("young_base_high_line", False))
         self.young_high_hold = str(bcfg.get("young_high_after", "end"))
         self.yh_age = int(bcfg.get("young_high_min_sessions", 2))
+        # ...or a close over the lid that then holds: this many closes in a row at / above the old lid (0 = off)
+        self.young_hold = int(bcfg.get("young_hold_sessions", 0))
+        self.young_hold_open = bool(bcfg.get("young_hold_unproven", False))   # count it while the closes so far hold?
         # base: highest high in the base; nonpoke: ... leaving out days that closed above the lid;
         # afterlid: highest high since the lid was last set (exclusive); pivot: the pivot day's high
         self.yh_mode = str(bcfg.get("young_high_line", "base"))
@@ -379,7 +382,10 @@ class Engine:
                     (lambda k: max(st_lh[k], self.rq_high.q(max(st_lu[k], 0), t - 1) if st_lu[k] <= t - 1 else -math.inf)) \
                     if self.yh_mode in ("nonpoke", "afterlid") else (lambda k: st_th[k])
                 if self.young_high:
-                    crossed = [k for k in seg if (t - st_s[k] >= ya and not self.line_all) or t - st_s[k] < self.yh_age or line(k) < ct]
+                    yn = self.young_hold
+                    after = min(c[t + 1:t + 1 + yn]) if yn and t + 1 < self.n and (self.young_hold_open or t + yn < self.n) else -math.inf
+                    crossed = [k for k in seg if (t - st_s[k] >= ya and not self.line_all) or t - st_s[k] < self.yh_age or line(k) < ct
+                               or after >= st_p[k]]
                 else:
                     crossed = [k for k in seg if not self.lid_high or st_th[k] < ct]
                 raised = [k for k in seg if k not in crossed]

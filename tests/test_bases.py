@@ -155,6 +155,24 @@ def test_young_base_lid_rises_under_its_high():
     assert [s for s, p in w2.stack if abs(p - 105) < 1e-9] == [63]
 
 
+def test_young_base_ends_when_a_close_over_its_lid_holds():
+    """Under the base's highest high, a close over a young base's lid ends it if the next five closes stay at or above
+    the old lid; one close back under it and only the lid rises (SCPL, 1 Dec 2026)."""
+    up = list(np.linspace(50, 100, 60))
+
+    def starts(after, hold=5):
+        closes = up + [98, 97, 99, 102] + after                              # 102: over the 100 lid, under the 104 high
+        highs = [x + 0.5 for x in closes]
+        highs[59] = 104.0
+        cfg = {**CFG, "bases": {**CFG["bases"], "young_hold_sessions": hold}}
+        w = Engine({**make_arr(closes), "h": np.array(highs)}, cfg).walk()
+        return [s for s, p in w.stack if abs(p - 102) < 1e-9]
+    assert starts([101, 100.5, 101, 100.2, 100.1, 99]) == [63], "held five closes: a new base starts that day"
+    assert starts([101, 100.5, 101, 100.2, 99.9, 99]) == [59], "the fifth close fell back: the same base, a higher lid"
+    assert starts([101, 100.5]) == [63] and starts([101, 99.5]) == [59], "too new to be proven: as things stand today"
+    assert starts([101, 100.5, 101, 100.2, 100.1, 99], hold=0) == [59], "rule off"
+
+
 def test_strong_close_over_base_high_breaks_out_at_once():
     """An old base: a close over the lid AND over the base's highest high is a breakout even if the
     next closes slip back; over the lid but under that high it needs two closes to hold."""
@@ -223,8 +241,9 @@ def test_outer_breakout_ends_the_young_base_inside_it():
     closes = up + [96, 93, 91, 92, 93, 92, 93, 94, 95, 96, 97, 99.0, 98.0, 98.5, 98.0, 101.0, 100.5, 101.9, 101.5, 101.0, 101.2]
     highs = [x + 0.2 for x in closes]
     highs[71] = 103.0                                                       # the inner base's pivot day (99) ran to 103
-    w, c = _walk(closes, highs)
-    e = {**CFG, "bases": {**CFG["bases"], "outer_breakout_ends_young": False}}
-    old = Engine({**make_arr(closes), "h": np.array(highs)}, e).walk()
+    def walk(on):                                                           # (young_hold_sessions would end it as well)
+        e = {**CFG, "bases": {**CFG["bases"], "outer_breakout_ends_young": on, "young_hold_sessions": 0}}
+        return Engine({**make_arr(closes), "h": np.array(highs)}, e).walk()
+    w, old = walk(True), walk(False)
     assert 71 not in [s for s, p in w.stack], "it ended with the outer breakout"
     assert 71 in [s for s, p in old.stack], "with the rule off it would live on"

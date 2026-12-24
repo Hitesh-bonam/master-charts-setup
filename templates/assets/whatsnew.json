@@ -1,8 +1,13 @@
 [
  {
   "d": "2026-12-24",
+  "t": "Bases start on the right day more often",
+  "s": "When a base under two weeks old closes above its lid and stays above it for five closes, a new base now starts on that day. Before, only the lid went up, so some bases looked older than they were. A few stocks move on or off a screen because of this."
+ },
+ {
+  "d": "2026-12-24",
   "t": "Small fixes",
-  "s": "Re-arming a price alert now waits for the next time it happens instead of firing again on the same candle. The backtest explains settings it can't run. Lord's Mark's chart no longer shows a false 99% fall."
+  "s": "Re-arming a price alert now waits for the next time it happens instead of firing again on the same candle. The backtest explains settings it can't run. Lord's Mark's chart no longer shows a false 99% fall. New live prices no longer reset a chart's range and zoom, or clear a form you are filling in."
  },
  {
   "d": "2026-12-23",

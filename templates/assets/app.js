@@ -1267,6 +1267,8 @@
   ];
   async function stockPage(sym) {
     const rt = routeSeq;
+    const kept = S.auto && S.view && S.view.sym === sym ? S.view.get() : null;      // an automatic refresh: the chart as it was
+    S.view = null;
     const r = S.bySym[sym];
     if (!r) {
       app().innerHTML = `<h1>${esc(sym)}</h1><p class="muted">Not in today's universe (too illiquid, too new, or not an NSE EQ/BE stock).
@@ -1356,15 +1358,20 @@
     }
 
     // chart. Until its data is here the range and timeframe buttons already answer: the choice is remembered and used below
+    let picked = null;                    // a range chosen before the chart is here, whichever timeframe it is on
+    const range0 = kept ? kept.range : store.get("bigtf", "D") !== "D" ? "Max" : store.get("bigrange", "12M");
     const early = (sel, key, dflt, attr) => {
-      const bs = $$(sel), cur = store.get(key, dflt);
+      const bs = $$(sel), cur = attr === "r" ? range0 : store.get(key, dflt);
       bs.forEach((b) => {
         b.classList.toggle("on", b.dataset[attr] === (cur === "1Y" ? "12M" : cur));
-        b.onclick = () => { store.set(key, b.dataset[attr]); bs.forEach((x) => x.classList.toggle("on", x === b)); };
+        b.onclick = () => { store.set(key, b.dataset[attr]); picked = attr === "r" ? b.dataset.r : null; bs.forEach((x) => x.classList.toggle("on", x === b)); };
       });
     };
     early("#rng button", "bigrange", "12M", "r");
     early("#tfm button", "bigtf", "D", "k");
+    const boxes = ["bss", "cons", "logs"], ticks = () => Object.fromEntries(boxes.map((k) => [k, $("#" + k).checked]));
+    if (kept) boxes.forEach((k) => { $("#" + k).checked = kept[k]; });
+    S.view = { sym, get: () => ({ ...(kept || {}), ...(picked || !kept ? { range: picked || range0, bars: 0 } : {}), tfm: store.get("bigtf", "D"), gen: S.R.generated, ...ticks() }) };
     const D = await chartOf(sym);
     if (rt !== routeSeq) return;
     const cvRef = { cv: $("#big") };
@@ -1433,8 +1440,17 @@
     $$("#mas button").forEach((b) => b.classList.toggle("on", opts.lines.includes(b.dataset.m)));
     $$("#rng button").forEach((x) => x.classList.toggle("on", x.dataset.r === range));
     if (store.get("bigrs", false)) $("#rsl").checked = true;
+    opts.log = $("#logs").checked;
     await setTf(tfm);
     if (rt !== routeSeq) return;
+    const back = picked ? { range: picked } : kept && kept.tfm === tfm ? kept : null;
+    const zoomed = back && back.bars && back.gen === S.R.generated;       // (bar numbers only fit the build they came from)
+    if (back && (zoomed || back.range)) {
+      if (zoomed) { opts.bars = back.bars; opts.end = back.end; opts.mark = back.mark; } else { range = back.range; opts.bars = span(range); }
+      $$("#rng button").forEach((x) => x.classList.toggle("on", !zoomed && x.dataset.r === range));
+      draw();
+    }
+    S.view = { sym, get: () => { const on = $("#rng button.on"); return { tfm, range: on ? on.dataset.r : null, bars: on ? 0 : opts.bars, end: opts.end, mark: opts.mark, gen: S.R.generated, ...ticks() }; } };
     $$("#rng button").forEach((b) => (b.onclick = () => {
       range = b.dataset.r; opts.bars = span(range); opts.end = null; store.set("bigrange", range);
       $$("#rng button").forEach((x) => x.classList.toggle("on", x === b)); draw();
@@ -2861,6 +2877,21 @@
 
   function go(hash) { if (location.hash === hash) rerender(); else { scrollMem[location.hash.slice(1) || "/"] = window.scrollY; navByClick = true; location.hash = hash; } }
   function rerender() { route(); }
+  // a redraw nobody asked for (new live prices, a new build, the profile from another device): never while someone is typing or
+  // editing, not on pages without live prices, and the stock page puts its chart back the way it was
+  let refreshT = null, usedAt = 0;
+  for (const ev of ["keydown", "input", "pointerdown"]) window.addEventListener(ev, () => { usedAt = Date.now(); }, { passive: true, capture: true });
+  function refresh() {
+    clearTimeout(refreshT); refreshT = null;
+    const sec = location.hash.slice(2).split(/[/?]/)[0], a = document.activeElement;
+    if (sec === "backtest" || sec === "learn") return;
+    const typing = Date.now() - usedAt < 60000 && a && app().contains(a) && a.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select");
+    const editing = $$(".editor input:not([type=checkbox]), .pa-form input, .pa-form textarea, .pa-e-lvl").some((e) => e.offsetParent && (e.matches(".pa-e-lvl") || e.value !== e.defaultValue));
+    if (typing || editing) { refreshT = setTimeout(refresh, 5000); return; }
+    S.auto = true;           // (the page reads it before its first wait)
+    route();
+    S.auto = false;
+  }
 
   let routeSeq = 0;
   async function route() {
@@ -2931,7 +2962,7 @@
       if (!sync.on) return;
       if (document.visibilityState === "hidden") { if (sync.dirty) sync.push(); return; }
       if (sync.dirty) return;
-      if (await sync.pull()) { updateWlCount(); if (typeof updateAlertCount === "function") { updateAlertCount(); updatePaCount(); } setupProfiles(); rerender(); }
+      if (await sync.pull()) { updateWlCount(); if (typeof updateAlertCount === "function") { updateAlertCount(); updatePaCount(); } setupProfiles(); refresh(); }
     });
     try { await loadMain(); } catch (e) {
       app().innerHTML = `<div class="loading">No data yet. Run <code>python -m scanner.run</code> (or the GitHub Action) to build <code>docs/data/results.json</code>.</div>`;
@@ -2941,9 +2972,9 @@
     window.addEventListener("hashchange", route);
     route();
     // then, without holding the page up: the profile from GitHub, and today's delayed prices
-    pulled.then((changed) => { if (changed) { updateWlCount(); updateAlertCount(); updatePaCount(); setupProfiles(); rerender(); } checkPriceAlerts(); });
-    loadLive().then(() => { if (liveOn()) { S.charts = {}; rerender(); } checkPriceAlerts(); });
-    setInterval(async () => { const before = S.live && S.live.t; await loadLive(); if (S.live && S.live.t !== before) { S.charts = {}; checkPriceAlerts(); rerender(); } await checkNewBuild(); }, 10 * 60 * 1000);
+    pulled.then((changed) => { if (changed) { updateWlCount(); updateAlertCount(); updatePaCount(); setupProfiles(); refresh(); } checkPriceAlerts(); });
+    loadLive().then(() => { if (liveOn()) { S.charts = {}; refresh(); } checkPriceAlerts(); });
+    setInterval(async () => { const before = S.live && S.live.t; await loadLive(); if (S.live && S.live.t !== before) { S.charts = {}; checkPriceAlerts(); refresh(); } await checkNewBuild(); }, 10 * 60 * 1000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkNewBuild(); });
   }
   // a page left open picks up the evening build by itself: every 10 minutes, and whenever the tab comes back
@@ -2967,7 +2998,7 @@
       await loadMain();
       await loadLive();
       updateAlertCount(); checkPriceAlerts();
-      rerender();
+      refresh();
     } catch (e) { /* offline: try again later */ }
   }
   start();

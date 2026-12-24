@@ -91,6 +91,9 @@ bases:
   young_base_high_line: true
   young_high_line: nonpoke     # highest high in the base, leaving out days that closed above the lid
   young_high_min_sessions: 2
+  young_hold_sessions: 5       # ...and so does a close over the lid that the next 5 closes hold (at / above the old lid), even under that
+                               # high (610 -> 620 of 736 bases start on the same day, 8 fewer only we list, none lost)
+  young_hold_unproven: true    # ...counted from the first close that holds, as for a breakout; taken back if one falls under it
   young_sessions: 10           # "young" lasts until the 10th session (2 weeks): from then on a close over the lid ends the
                                # base, listed or not (22 of 122 bases only we listed are gone, 1 of 653 shared ones lost)
   outer_breakout_ends_young: true   # when the base around it breaks out, a young base inside it ends too
