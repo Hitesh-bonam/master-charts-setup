@@ -299,3 +299,40 @@ def test_weeks_listed_are_calendar_weeks():
     p = Panel({k: c for k in ("open", "high", "low", "close", "volume")}, {"indicators": {}, "universe": {}})
     assert p.listed_days["A"].iloc[-1] == (days[-1] - days[0]).days
     assert p.listed_days["B"].iloc[-1] == (days[-1] - days[10]).days and np.isnan(p.listed_days["B"].iloc[5])
+
+
+def test_split_stock_survives_yahoo_with_the_newest_day_missing(monkeypatch, tmp_path):
+    """BOSCHLTD, 24 Dec 2026: read again after its 1:20 split while Yahoo had no bar of the 23rd yet: it vanished
+    from the site. GONE: Yahoo returns nothing at all."""
+    days = pd.bdate_range("2026-11-02", "2026-12-22")
+    new_day = pd.Timestamp("2026-12-23")
+    syms = ["BOSCHLTD", "GONE", *[f"S{i}" for i in range(60)]]
+    px = lambda s: 2736.0 if s == "BOSCHLTD" else 100.0
+    cached = pd.concat([_bars(s, days, px(s)) for s in syms] + [_bars("^NSEI", days, 25000.0)], ignore_index=True)
+
+    def fake_bhav(d):
+        d = pd.Timestamp(d)
+        if d not in (days[-1], new_day):
+            return pd.DataFrame(columns=["date", "symbol", *data.FIELDS, "prev"])
+        b = pd.concat([_bars(s, [d], 3270.0 if (s == "BOSCHLTD" and d == new_day) else px(s)) for s in syms], ignore_index=True)
+        b["prev"] = b["close"]
+        if d == new_day:                          # the exchange's previous close is on another scale: both are read again
+            b.loc[b["symbol"] == "BOSCHLTD", "prev"] = 54735.0
+            b.loc[b["symbol"] == "GONE", "prev"] = 50.0
+        return b
+
+    def fake_download(symbols, cfg, start=None, **kw):
+        assert sorted(symbols) == ["BOSCHLTD", "GONE"]
+        return _bars("BOSCHLTD", days, 2736.0), ["GONE"]
+
+    for name, v in {"bhavcopy": fake_bhav, "bhavcopy_any": fake_bhav, "SPECIAL_FILE": tmp_path / "special.json",
+                    "SPLIT_FILE": tmp_path / "splits.json", "nse_index_closes": lambda d: _bars("^NSEI", [d], 25100.0),
+                    "now_ist": lambda: pd.Timestamp("2026-12-24 08:00"), "download": fake_download, "load_prices": lambda: cached.copy(),
+                    "save_prices": lambda df: None, "FAILED_FILE": tmp_path / "failed.txt", "INDICES": {"^NSEI": "Nifty 50"}}.items():
+        monkeypatch.setattr(data, name, v)
+    df = data.update_prices(syms, {"data": {"start": "2026-11-02"}})
+    b = df[df["symbol"] == "BOSCHLTD"].sort_values("date")
+    assert b["date"].iloc[-1] == new_day and b["close"].iloc[-1] == 3270 and b["close"].iloc[-2] == 2736
+    g = df[df["symbol"] == "GONE"]
+    assert g["date"].max() == new_day and len(g) == len(days) + 1
+    assert not df.duplicated(["symbol", "date"]).any()
