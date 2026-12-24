@@ -271,7 +271,7 @@
     // results dates, F&O, surveillance and latest filings: the site works without them
     const extra = getJSON("data/extras.json").catch(() => null);
     S.R = await getJSON("data/results.json");
-    S.X = { isin: {}, bse: {}, res: {}, fo: [], sv: {}, an: {}, cats: [], ind: {}, ...((await extra) || {}) };
+    S.X = { isin: {}, bse: {}, inv: {}, res: {}, fo: [], sv: {}, an: {}, cats: [], ind: {}, ...((await extra) || {}) };
     S.fo = new Set(S.X.fo);
     S.rows = S.R.rows;
     S.rows.forEach(prepRow);
@@ -598,14 +598,12 @@
   const tvSym = (r) => `${r.ser ? "NSE" : "BSE"}:${r.s.replace(/\.B$/, "").replace(/[&-]/g, "_")}`;          // TradingView writes M&M as M_M
   const tvLink = (r) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym(r))}`;
   // Investing.com names its pages its own way (PANORAMA is PANM there), so no link can be built from a symbol.
-  // DuckDuckGo's "\" goes straight to the first result: the company's own Investing.com page, found by its full name.
+  // Known pages open directly; for the others its own search opens with the ISIN filled in, which finds the company.
+  // (No search engine in between: whether one jumps to the first result differs from browser to browser.)
   const invFind = (sym, name) => `https://in.investing.com/search/?q=${encodeURIComponent(S.X.isin[sym] || name || sym)}`;
-  const invLink = (sym, name) => {
-    const nm = (name || "").replace(/\b(limited|ltd)\b\.?/gi, "").replace(/\s+/g, " ").trim();
-    if (!nm || name.toUpperCase() === sym) return invFind(sym, name);   // no full name known: a guess could open another company
-    const more = /\s/.test(nm) ? "" : " share price today NSE BSE";      // a one-word name (JOJO) also fits foreign companies: add the words Indian pages carry in their title
-    return `https://duckduckgo.com/?q=${encodeURIComponent("\\site:in.investing.com/equities " + nm + more)}`;
-  };
+  const invBtn = (sym, name) => (S.X.inv[sym]
+    ? `<a class="btn small" href="https://in.investing.com/equities/${S.X.inv[sym]}" target="_blank" rel="noopener" title="Opens this company's own page on Investing.com">Investing ↗</a>`
+    : `<a class="btn small" href="${invFind(sym, name)}" target="_blank" rel="noopener" title="Opens Investing.com's search with this company found: click the first result">Investing search ↗</a>`);
   // Google Finance opens a stock's own page from its exchange symbol (Investing.com's page names are its own).
   // It has no NSE SME stocks: those open on Screener.in instead.
   const isSme = (r) => r.ser === "SM" || r.ser === "ST";
@@ -1347,8 +1345,7 @@
         <a class="btn small" href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a>
         ${isSme(r) ? "" : `<a class="btn small" href="${gfLink(r)}" target="_blank" rel="noopener">Google Finance ↗</a>`}
         <a class="btn small" href="${scrLink(r)}" target="_blank" rel="noopener">Screener.in ↗</a>
-        <a class="btn small" href="${invLink(r.s, r.n)}" target="_blank" rel="noopener" title="Opens this company's own page on Investing.com">Investing ↗</a>
-        <a class="btn small" href="${invFind(r.s, r.n)}" target="_blank" rel="noopener" title="Looks this company up on Investing.com by its ISIN: use it if the other button finds nothing">Investing search ↗</a>
+        ${invBtn(r.s, r.n)}
       </div>
       <div class="card bigchart" id="bigcard"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
         <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>

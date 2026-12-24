@@ -71,10 +71,13 @@ def test_company_ids_for_other_websites(monkeypatch, tmp_path):
     (tmp_path / "bse_codes.json").write_text('{"539469": "INE258R01028", "139469": "INE258R01028", "511111": "INE999Z01010"}')
     (tmp_path / "bse_code_symbols.json").write_text('{"539469": "PANORAMA"}')
     (tmp_path / "bse_only.json").write_text('{"symbols": {"511111": "ONLYBSE"}}')
+    (tmp_path / "pages.json").write_text('{"INE258R01": "panorama-studios-international", "INE777X01": "someone-else"}')
+    monkeypatch.setattr(x, "INVESTING_FILE", tmp_path / "pages.json")
     monkeypatch.setattr(x, "DATA", tmp_path)
     ids = x.company_ids(["PANORAMA", "NEWCO", "ONLYBSE", "UNKNOWN"])
     assert ids["isin"] == {"PANORAMA": "INE258R01028", "NEWCO": "INE000X01011", "ONLYBSE": "INE999Z01010"}
     assert ids["bse"] == {"PANORAMA": "539469", "ONLYBSE": "511111"}
+    assert ids["inv"] == {"PANORAMA": "panorama-studios-international"}      # known page, still found after a split changed the ISIN's end
 
 
 def test_only_company_shares_count_as_bse_stocks():

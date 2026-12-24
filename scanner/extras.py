@@ -27,6 +27,7 @@ from .universe import HEADERS, NSE_SHARES_URL, http_get
 log = logging.getLogger("scanner.extras")
 
 RESULTS_FILE = DATA / "results_dates.json"      # {"read": [days], "m": {sym: [[meeting day, period end, day called]]}, "f": {sym: {period end: day filed}}}
+INVESTING_FILE = DATA / "investing_pages.json"  # {first 9 characters of the ISIN (they survive a split): page name on Investing.com}
 LISTS_FILE = DATA / "stock_flags.json"          # last good F&O and surveillance lists
 FO_URL = "https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv"
 SURV_URL = "https://nsearchives.nseindia.com/content/cm/REG1_IND{dmy}.csv"
@@ -236,10 +237,12 @@ def latest_filings(items: list[dict], syms: set[str]) -> dict[str, list]:
 
 
 def company_ids(syms: list[str]) -> dict[str, dict]:
-    """The codes other websites know a company by: {"isin": {symbol: ISIN}, "bse": {symbol: BSE code}}.
+    """The codes other websites know a company by: {"isin": {symbol: ISIN}, "bse": {symbol: BSE code},
+    "inv": {symbol: page name on Investing.com}}.
 
     Investing.com uses its own short names (PANORAMA is PANM there), so our symbol often finds nothing;
-    its search does know every ISIN. BSE's stock pages open by BSE code."""
+    its search does know every ISIN. Its page names can't be worked out, so the known ones are kept in
+    investing_pages.json (from the open-source investpy project, plus pages opened by hand). BSE's stock pages open by BSE code."""
     try:
         nse = pd.read_csv(DATA / "symbols.csv", dtype=str)
         isin = {s: i.strip() for s, i in zip(nse["symbol"], nse["isin"]) if isinstance(i, str) and i.strip().startswith("IN")}
@@ -253,12 +256,15 @@ def company_ids(syms: list[str]) -> dict[str, dict]:
     order = lambda d: sorted(sorted(d.items(), reverse=True), key=lambda kv: kv[0].startswith("5"))
     code_of_isin = {i: c for c, i in order(by_code)}
     code_of_sym = {s: c for c, s in order(names)}
-    out: dict[str, dict] = {"isin": {}, "bse": {}}
+    pages = _load(INVESTING_FILE, {})
+    out: dict[str, dict] = {"isin": {}, "bse": {}, "inv": {}}
     for s in syms:
         code = code_of_isin.get(isin.get(s)) or code_of_sym.get(s)
         i = isin.get(s) or by_code.get(code)
         if i:
             out["isin"][s] = i
+            if i[:9] in pages:
+                out["inv"][s] = pages[i[:9]]
         if code:
             out["bse"][s] = code
     return out

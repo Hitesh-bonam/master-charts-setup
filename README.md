@@ -271,3 +271,8 @@ The rules are all in `config.yaml` under `bases:`.
 - Phase 2 ideas: earnings table, NSE announcements, breakout-by-breakout backtest statistics per stock.
 
 Educational use only — not investment advice.
+
+## Credits
+
+`data/investing_pages.json` (page names on Investing.com, by ISIN) comes from the stock list of
+[investpy](https://github.com/alvarobartt/investpy), © Álvaro Bartolomé del Canto, MIT License, plus pages added by hand.

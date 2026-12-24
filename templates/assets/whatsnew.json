@@ -2,7 +2,7 @@
  {
   "d": "2026-12-24",
   "t": "One click to the stock on Investing.com",
-  "s": "The Investing button on a stock's page now opens that company's own page instead of a list of search results. Investing search is still beside it, for the few stocks it can't find."
+  "s": "The Investing button on a stock's page now goes straight to Investing.com, never through another search site. Where the company's page address is known it opens that page; for the rest the button says Investing search and opens Investing.com's own search with the company already found."
  },
  {
   "d": "2026-12-24",
