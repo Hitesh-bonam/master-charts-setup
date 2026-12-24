@@ -1,6 +1,16 @@
 [
  {
   "d": "2026-12-24",
+  "t": "One click to the stock on Investing.com",
+  "s": "The Investing button on a stock's page now opens that company's own page instead of a list of search results. Investing search is still beside it, for the few stocks it can't find."
+ },
+ {
+  "d": "2026-12-24",
+  "t": "No RS rating in a stock's first year",
+  "s": "A stock listed for under 252 trading days now shows NA for its RS rating. The number needs a full year of prices to mean anything, and BananaPatterns shows NA too. Which stocks are on each screen has not changed."
+ },
+ {
+  "d": "2026-12-24",
   "t": "Bases start on the right day more often",
   "s": "When a base under two weeks old closes above its lid and stays above it for five closes, a new base now starts on that day. Before, only the lid went up, so some bases looked older than they were. A few stocks move on or off a screen because of this."
  },

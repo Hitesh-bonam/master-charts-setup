@@ -250,11 +250,18 @@
 
   function unpack(arr, fields) { const o = {}; fields.forEach((k, i) => (o[k] = arr[i])); return o; }
 
+  // an RS rating needs a year of trading behind it: BananaPatterns shows NA until then
+  function unpackSM(arr) {
+    const m = unpack(arr, S.R.fields.sm);
+    if (m.listedSess !== null && m.listedSess !== undefined && m.listedSess < S.R.universe.min_history_days) m.rs = m.rsMom = null;
+    return m;
+  }
+
   function prepRow(r) {
-    r.SM = unpack(r.sm, S.R.fields.sm);
+    r.SM = unpackSM(r.sm);
     for (const f of r.f) { f.M = unpack(f.m, S.R.fields.m); f.label = label(f.types, f.num, f.M.baseWk); }
     for (const e of r.e) {
-      e.M = unpack(e.m, S.R.fields.m); e.SMb = unpack(e.sm, S.R.fields.sm);
+      e.M = unpack(e.m, S.R.fields.m); e.SMb = unpackSM(e.sm);
       e.PO = {}; S.R.fields.po.forEach((k, i) => (e.PO[k] = e.po[i]));
       e.label = label(e.types, e.num, e.M.baseWk);
     }
@@ -590,9 +597,16 @@
   const indDot = (ind) => { const q = indQ(ind); return q ? `<i class="qd ${q}" data-tip="${esc(`${ind}: ${QUADS[q][0].toLowerCase()} (${QUADS[q][1]}). Industry RS ${Math.round(S.X.ind[ind][0])}, ${S.X.ind[ind][1] > 0 ? "+" : ""}${Math.round(S.X.ind[ind][1])} over the last month.`)}"></i>` : ""; };
   const tvSym = (r) => `${r.ser ? "NSE" : "BSE"}:${r.s.replace(/\.B$/, "").replace(/[&-]/g, "_")}`;          // TradingView writes M&M as M_M
   const tvLink = (r) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym(r))}`;
-  // Investing.com has its own short names (PANORAMA is PANM there): its search finds a company by ISIN every time
-  const invLink = (sym, name) => `https://in.investing.com/search/?q=${encodeURIComponent(S.X.isin[sym] || (name || sym).replace(/\b(limited|ltd)\b\.?/gi, "").trim())}`;
-  // Google Finance opens a stock's own page from its exchange symbol (Investing.com can't: its page names are its own).
+  // Investing.com names its pages its own way (PANORAMA is PANM there), so no link can be built from a symbol.
+  // DuckDuckGo's "\" goes straight to the first result: the company's own Investing.com page, found by its full name.
+  const invFind = (sym, name) => `https://in.investing.com/search/?q=${encodeURIComponent(S.X.isin[sym] || name || sym)}`;
+  const invLink = (sym, name) => {
+    const nm = (name || "").replace(/\b(limited|ltd)\b\.?/gi, "").replace(/\s+/g, " ").trim();
+    if (!nm || name.toUpperCase() === sym) return invFind(sym, name);   // no full name known: a guess could open another company
+    const more = /\s/.test(nm) ? "" : " share price today NSE BSE";      // a one-word name (JOJO) also fits foreign companies: add the words Indian pages carry in their title
+    return `https://duckduckgo.com/?q=${encodeURIComponent("\\site:in.investing.com/equities " + nm + more)}`;
+  };
+  // Google Finance opens a stock's own page from its exchange symbol (Investing.com's page names are its own).
   // It has no NSE SME stocks: those open on Screener.in instead.
   const isSme = (r) => r.ser === "SM" || r.ser === "ST";
   const gfLink = (r) => `https://www.google.com/finance/quote/${r.ser || !S.X.bse[r.s] ? encodeURIComponent(r.s) + ":NSE" : S.X.bse[r.s] + ":BOM"}`;
@@ -646,7 +660,7 @@
       put("vx", `<div><span>BO volume${info("", "Breakout-day volume ÷ the 20-day median volume.")}</span><b>${e.vx ? n2(e.vx, 1) + "×" : "—"}</b></div>`);
       c("baseWk", n2(M.baseWk, 1) + "w"); c("baseDepth", pct(M.baseDepth, 1, false)); c("coil", n2(M.coil));
     }
-    c("rs", `${SM.rs ?? "—"} <small class="${cls(SM.rsMom)}">${SM.rsMom > 0 ? "+" : ""}${SM.rsMom ?? ""}</small>`);
+    c("rs", `${SM.rs ?? "NA"} <small class="${cls(SM.rsMom)}">${SM.rsMom > 0 ? "+" : ""}${SM.rsMom ?? ""}</small>`);
     c("vs50", `<span class="${cls(SM.vs50)}">${pct(SM.vs50)}</span>`);
     c("vs200", `<span class="${cls(SM.vs200)}">${pct(SM.vs200)}</span>`);
     c("fromHigh", pct(-SM.fromHigh, 1));
@@ -1094,7 +1108,7 @@
         if (c === "chg") return `<span class="${cls(o.chg)}">${o.chg == null ? "—" : pct(o.chg, 2)}</span>`;
         if (c === "t") return o.t == null ? "—" : "₹" + n2(o.t, o.t < 10 ? 2 : 0) + " cr";
         if (c === "mcap") return o.mcap == null ? "—" : crore(o.mcap);
-        if (c === "rs") return o.rs ?? "—";
+        if (c === "rs") return o.rs ?? (o.site ? "NA" : "—");
         return esc(o[c] || "—");
       };
       $("#al-tbl").innerHTML = `<div class="card" style="overflow:auto"><table class="t al-all"><thead><tr>${COLS.map(([c, t]) => `<th data-k="${c}" class="${["c", "chg", "t", "mcap", "rs"].includes(c) ? "num" : ""}">${esc(t)}${st.sort === c ? (st.dir < 0 ? " ↓" : " ↑") : ""}</th>`).join("")}</tr></thead>
@@ -1333,7 +1347,8 @@
         <a class="btn small" href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a>
         ${isSme(r) ? "" : `<a class="btn small" href="${gfLink(r)}" target="_blank" rel="noopener">Google Finance ↗</a>`}
         <a class="btn small" href="${scrLink(r)}" target="_blank" rel="noopener">Screener.in ↗</a>
-        <a class="btn small" href="${invLink(r.s, r.n)}" target="_blank" rel="noopener" title="Opens Investing.com's search with this company found; click it there">Find on Investing ↗</a>
+        <a class="btn small" href="${invLink(r.s, r.n)}" target="_blank" rel="noopener" title="Opens this company's own page on Investing.com">Investing ↗</a>
+        <a class="btn small" href="${invFind(r.s, r.n)}" target="_blank" rel="noopener" title="Looks this company up on Investing.com by its ISIN: use it if the other button finds nothing">Investing search ↗</a>
       </div>
       <div class="card bigchart" id="bigcard"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
         <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>
@@ -1511,7 +1526,7 @@
       tcount: ["Contractions", "Pullbacks inside the base (zigzag).", (c) => c.M.tcount ?? "—"],
       tlast: ["Last contraction", "Depth of the latest pullback, %.", (c) => pct(c.M.tlast, 1, false)],
       dryDepth: ["Dryness depth", "Quietest 3-day volume ÷ the base's median volume.", (c) => n2(c.M.dryDepth)],
-      rs: ["RS rating", "RS on the breakout day (today for a forming base).", (c) => (c.SMx && c.SMx.rs) ?? "—"],
+      rs: ["RS rating", "RS on the breakout day (today for a forming base).", (c) => (c.SMx && c.SMx.rs) ?? "NA"],
       vx: ["Breakout volume", "Breakout-day volume ÷ the 20-day median.", (c) => (c.kind === "e" && c.x.vx ? n2(c.x.vx, 1) + "×" : "—")],
       peak: ["Peak gain", "Highest high since the breakout, vs the pivot.", (c) => (c.kind === "e" ? pct(c.x.peak, 1) : "—")],
       ext: ["Now vs pivot", "Today's close vs the pivot.", (c) => pct(c.kind === "e" ? c.x.ext : c.M.ext, 1)],
