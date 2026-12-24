@@ -2441,6 +2441,7 @@
 "ts": "2026-12-12"
 },
 "APPLCONTNR": {
+"nse_shares": 14958570,
 "tried": "2026-12-24"
 },
 "APRAMEYA": {
@@ -5881,6 +5882,7 @@
 "ts": "2026-12-12"
 },
 "CARLINDIA": {
+"nse_shares": 576125910,
 "tried": "2026-12-24"
 },
 "CARRARO": {
@@ -12777,6 +12779,7 @@
 "tried": "2026-12-12"
 },
 "HARITIND": {
+"nse_shares": 20664000,
 "tried": "2026-12-24"
 },
 "HARRMALAYA": {
@@ -13613,6 +13616,7 @@
 "ts": "2026-12-11"
 },
 "HOTELPOLO": {
+"nse_shares": 67201358,
 "tried": "2026-12-24"
 },
 "HPAL": {
@@ -27669,7 +27673,7 @@
 "industry": "Metal Fabrication",
 "mcap": 72765620224,
 "name": "Shivalik Bimetal Controls Limited",
-"nse_shares": 57604200,
+"nse_shares": 172812600,
 "sector": "Industrials",
 "shares": 57604200,
 "ts": "2026-12-11"
@@ -33579,6 +33583,7 @@
 "ts": "2026-12-12"
 },
 "UJINPHARMA": {
+"nse_shares": 76574983,
 "tried": "2026-12-24"
 },
 "UJJIVAN": {
