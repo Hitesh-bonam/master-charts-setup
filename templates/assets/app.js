@@ -602,8 +602,8 @@
   // (No search engine in between: whether one jumps to the first result differs from browser to browser.)
   const invFind = (sym, name) => `https://in.investing.com/search/?q=${encodeURIComponent(S.X.isin[sym] || name || sym)}`;
   const invBtn = (sym, name) => (S.X.inv[sym]
-    ? `<a class="btn small" href="https://in.investing.com/equities/${S.X.inv[sym]}" target="_blank" rel="noopener" title="Opens this company's own page on Investing.com">Investing ↗</a>`
-    : `<a class="btn small" href="${invFind(sym, name)}" target="_blank" rel="noopener" title="Opens Investing.com's search with this company found: click the first result">Investing search ↗</a>`);
+    ? `<a class="btn small" href="https://in.investing.com/equities/${S.X.inv[sym]}" target="_blank" rel="noopener" title="Opens this company's own page on Investing.com">Investing ↗</a>
+        ` : "") + `<a class="btn small" href="${invFind(sym, name)}" target="_blank" rel="noopener" title="Opens Investing.com's search with this company found: click the first result">Investing search ↗</a>`;
   // Google Finance opens a stock's own page from its exchange symbol (Investing.com's page names are its own).
   // It has no NSE SME stocks: those open on Screener.in instead.
   const isSme = (r) => r.ser === "SM" || r.ser === "ST";
