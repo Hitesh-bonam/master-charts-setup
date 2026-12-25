@@ -349,6 +349,8 @@ def test_official_bonus_and_split_ratios(monkeypatch, tmp_path):
     text = "SERIES,SYMBOL,SECURITY,RECORD_DT,BC_STRT_DT,BC_END_DT,EX_DT,ND_STRT_DT,ND_END_DT,PURPOSE\n" \
            "SM,SHETHJI,Shreeji,2026-12-14,,,2026-12-14,,,BONUS 1:1 \nN0,BOND,x,2026-12-14,,,2026-12-14,,,BONUS 1:1\n"
     assert actions.parse(text) == {"SHETHJI|2026-12-14": 0.5}
+    both = "h\n" + "".join(f"{s},BOSCHLTD,Bosch,2026-12-23,,,2026-12-23,,,{p}\n" for s in ("EQ", "BE") for p in ("BONUS 3:1", "FVSPLT FRM RS 10 TO RS 2"))
+    assert actions.parse(both) == {"BOSCHLTD|2026-12-23": 0.05}
     # a bonus day that opens 13% up is scaled by the ratio, not by its open; one already adjusted is left alone
     monkeypatch.setattr(data, "SCALE_FIXES", tmp_path / "none.json"); monkeypatch.setattr(actions, "FILE", tmp_path / "a.json")
     raw = _stock("RAW", [273.6] * 5 + [164.15, 166.4]); raw.loc[5, ["open", "high"]] = [154.95, 164.15]

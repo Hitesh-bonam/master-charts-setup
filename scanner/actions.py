@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 import re
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -30,26 +31,33 @@ BONUS = re.compile(r"\bBON(?:US)?(?: ISSUE)?\s*" + NUM + r"\s*:\s*" + NUM)
 SPLIT = re.compile(r"\bF\.?V\.?\s*S\w*\.?\s*(?:FRM|FROM)?\s*R[SE]\.?\s*" + NUM + r"\s*(?:/-)?\s*TO\s*(?:R[SE]\.?)?\s*" + NUM)
 
 
+def parts(purpose: str) -> dict[str, float]:
+    """{"bonus": factor, "split": factor} of one notice; empty for anything else."""
+    p, out = purpose.upper().replace("FRMRS", "FRM RS").replace("SPLTFRM", "SPLT FRM"), {}
+    b, s = BONUS.search(p), SPLIT.search(p)
+    if b and float(b[1]) > 0 and float(b[2]) > 0:
+        out["bonus"] = float(b[2]) / (float(b[1]) + float(b[2]))          # a:b = a new shares for every b held
+    if s and 0 < float(s[2]) < float(s[1]):
+        out["split"] = float(s[2]) / float(s[1])
+    return out
+
+
 def factor(purpose: str) -> float | None:
     """What the prices before the ex-date are multiplied by; None for anything but a bonus or a split."""
-    p, f = purpose.upper().replace("FRMRS", "FRM RS").replace("SPLTFRM", "SPLT FRM"), 1.0
-    b, s = BONUS.search(p), SPLIT.search(p)
-    if b and float(b[1]) + float(b[2]) > 0:
-        f *= float(b[2]) / (float(b[1]) + float(b[2]))          # a:b = a new shares for every b held
-    if s and float(s[1]) > 0:
-        f *= float(s[2]) / float(s[1])
-    return round(f, 8) if 0 < f < 1 else None
+    return round(math.prod(parts(purpose).values()), 8) if parts(purpose) else None
 
 
 def parse(text: str) -> dict[str, float]:
-    out = {}
+    """{"SYMBOL|ex-date": factor}. The same notice is repeated for every series; a bonus and a split on one day are
+    two lines and both count (BOSCHLTD on 23 Dec 2026: 3:1 and 10 to 2 = 0.05)."""
+    got = {}
     for line in text.splitlines()[1:]:
         q = [x.strip() for x in line.split(",")]
         if len(q) >= 10 and q[0] in SERIES and re.fullmatch(r"\d{4}-\d\d-\d\d", q[6]):
-            f = factor(",".join(q[9:]))
-            if f:
-                out[f"{q[1]}|{q[6]}"] = f
-    return out
+            p = parts(",".join(q[9:]))
+            if p:
+                got.setdefault(f"{q[1]}|{q[6]}", {}).update(p)
+    return {k: round(math.prod(p.values()), 8) for k, p in got.items()}
 
 
 def load() -> dict:
