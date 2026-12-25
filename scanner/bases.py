@@ -116,6 +116,7 @@ class Walk:
     fpokes: list = field(default_factory=list)      # (d, s, old pivot): failed pokes of valid bases
     info: dict = field(default_factory=dict)        # (s, b) -> parent's low before the base began
     died: dict = field(default_factory=dict)        # (s, b) -> day the base broke down (a poke that stands as its breakout)
+    orphans: dict = field(default_factory=dict)     # {(s, b): day its outer base broke down}: hidden from the lists, kept for backtests
 
 
 class Engine:
@@ -201,6 +202,9 @@ class Engine:
         self.dead_poke = bool(bcfg.get("poke_stands_if_base_dies", False))
         self.dead_clean = float(bcfg.get("dead_poke_clean_pct", -100.0))   # ...a base whose closes stayed this % over the outer base's low
         self.dead_lvl = int(bcfg.get("dead_poke_max_level", 99))           # ...and that is nested at most this deep
+        # an inner base's breakout is dropped from the lists once its outer base breaks down without breaking out
+        self.orphan = bool(bcfg.get("drop_if_outer_base_dies", False))
+        self.orphan_gain = 1 + float(bcfg.get("drop_if_gain_under_pct", 10 ** 6)) / 100   # ...if no close got this far over its pivot
         self.skip_mode = str(bcfg.get("confirm_skip_mode", "pct"))   # pct | line | either | both
         self.first_n = int(bcfg.get("young_high_first_days", 2))
         self.skip_line = str(bcfg.get("confirm_skip_line", self.yh_mode))   # which line (see young_high_line)
@@ -350,6 +354,25 @@ class Engine:
             return cnt, near
 
         poked: list = []                       # failed pokes not settled yet: (poke's close, parent's low, breakout)
+        inside: dict = {}                      # outer base still open: its start -> [breakouts of bases inside it]
+
+        def outer_start(k: int, e: int):
+            for j in range(k - 1, -1, -1):
+                if ok(j, e):
+                    return st_s[j]
+            return None
+
+        def settle(t: int) -> None:
+            """outer bases that broke down today take the breakouts inside them along; ones that broke out keep them"""
+            pos = {s_: j for j, s_ in enumerate(st_s)}
+            for s_ in list(inside):
+                j = pos.get(s_)
+                if j is None:
+                    del inside[s_]                    # broke out (or merged into another base): settled
+                elif not ok(j, t):
+                    for x in inside.pop(s_):
+                        if max(c[x[2]:t + 1]) < x[1] * self.orphan_gain:
+                            res.orphans[(x[0], x[2])] = t
 
         for t in range(self.n):
             ct, ht = c[t], h[t]
@@ -361,6 +384,8 @@ class Engine:
                     bo.append(x[2])
                     res.info[(x[2][0], x[2][2])] = x[1]
                     res.died[(x[2][0], x[2][2])] = t
+                    if self.orphan and x[3] is not None:
+                        inside.setdefault(x[3], []).append(x[2])
                     res.fpokes = [f for f in res.fpokes if (f[1], f[0]) != (x[2][0], x[2][2])]   # no longer a failed poke
             if record_crosses and st_p and st_p[-1] < ht:
                 k = len(st_p) - 1
@@ -372,6 +397,8 @@ class Engine:
             # a close equal to the lid of the base on top moves its start to that later day (the pivot is the
             # LAST highest close); the base itself carries on
             if self.tie and st_p and st_p[-1] == ct and st_s[-1] >= 0 and t - st_s[-1] <= self.tie_max:
+                if st_s[-1] in inside:
+                    inside[t] = inside.pop(st_s[-1])
                 st_s[-1] = t
             if self.tie_poke and st_p and st_p[-1] == ct and self.yh_mode == "nonpoke":
                 k = len(st_p) - 1                     # a close equal to the lid counts as a poke day
@@ -462,7 +489,7 @@ class Engine:
                             if cnt + 1 > self.dead_lvl or (abs(st_pl[k]) != math.inf and self.rq_close_min.q(
                                     max(st_s[k] + 1, 0), t - 1) < st_pl[k] * (1 + self.dead_clean / 100)):
                                 continue
-                            poked.append((ct, st_pl[k], (st_s[k], st_p[k], t, cnt + 1, near)))
+                            poked.append((ct, st_pl[k], (st_s[k], st_p[k], t, cnt + 1, near), outer_start(k, t - 1)))
                 carry = [k for k in failed + raised if st_pl[k] != math.inf and ok(k, t - 1)]
                 keep = min(carry) if carry else None           # the oldest real base carries on
                 if keep is not None and keep in pokes:
@@ -479,6 +506,10 @@ class Engine:
                         cnt, near = enclosing(k, t - 1)
                         bo.append((st_s[k], st_p[k], t, cnt + 1, near))
                         res.info[(st_s[k], t)] = st_pl[k]
+                        if self.orphan:
+                            up_ = outer_start(k, t - 1)
+                            if up_ is not None:
+                                inside.setdefault(up_, []).append(bo[-1])
                 if keep is not None:
                     ks, kpl, kth = st_s[keep], st_pl[keep], st_th[keep]
                     if self.yh_mode == "nonpoke":
@@ -520,6 +551,8 @@ class Engine:
                 st_lh.append(-math.inf); st_lu.append(t); st_lr.append(-1)
                 if self.trace is not None:
                     self.trace.setdefault(t, []).append((t, "push", round(ct, 2), pl))
+            if inside:
+                settle(t)
         if self.trace is not None:
             for k in range(len(st_s)):
                 self.trace.setdefault(st_s[k], []).append((self.n - 1, "open" if ok(k, self.n - 1) else
@@ -798,7 +831,8 @@ def analyze(arr: dict, cfg: dict, stock_at, pre_ath=None, window: int | None = N
             memo[key] = (m, sm, types_of({**sm, **m}, cfg))
         return memo[key]
 
-    peak_bo = [x for x in w.breakouts if eng.is_peak(x[0])]
+    # (a breakout whose outer base broke down is hidden here, not in the walk: a backtest must keep such losers)
+    peak_bo = [x for x in w.breakouts if eng.is_peak(x[0]) and (x[0], x[2]) not in w.orphans]
     # ---- numbering (B1, B2 ...): every counted base that broke out (see `reset` above), by breakout
     # day, lower pivot first; then the open bases, outer first.
     counted = sorted([x for x in peak_bo if x[2] > reset], key=lambda x: (x[2], x[1]))

@@ -288,3 +288,21 @@ def test_a_poke_stands_as_the_breakout_when_the_base_then_breaks_down():
     assert not has(held, True)
     regained = head + [95.6, 94, 92, 93, 97, 96.8, 97.2, 97.4, 98, 78, 74, 72]   # a higher close first: the base had carried on
     assert not has(regained, True)
+
+
+def test_a_breakout_leaves_the_lists_when_the_base_around_it_breaks_down():
+    """Three bases deep: lid 100 (low 70), inside it lid 95 (low 80), inside that lid 90, which breaks out to 92. Then the
+    price closes under 70: the middle base is gone and the 92 breakout with it. The walk keeps it for backtests."""
+    up = list(np.linspace(40, 100, 60))
+    mid = list(np.linspace(97, 70, 10)) + list(np.linspace(72, 95, 12))
+    low = list(np.linspace(92, 80, 6)) + list(np.linspace(82, 90, 5))
+    inner = [88, 87, 86, 85.5, 86, 87, 88, 88.5, 89, 89.2, 89.4, 89.6]
+    head = up + mid + low + inner
+    s, b = len(up) + len(mid) + len(low) - 1, len(head)
+    down = [80, 74, 69, 65, 62, 60]
+    on = dict(drop_if_outer_base_dies=True, drop_if_gain_under_pct=4)
+    w, _ = _bo(head + [92, 92.5, 92.2, 91, 90.5, 90.2] + down, **on)
+    assert (s, b) in [(x[0], x[2]) for x in w.breakouts] and (s, b) in w.orphans
+    assert not _bo(head + [92, 92.5, 92.2, 91, 90.5, 90.2] + down, drop_if_outer_base_dies=False)[0].orphans
+    assert (s, b) not in _bo(head + [92, 93, 94, 94.5, 93, 92] + down, **on)[0].orphans              # it had gained 5%
+    assert (s, b) not in _bo(head + [92, 92.5, 92.2, 96, 97, 98, 97, 96, 96, 96] + down, **on)[0].orphans   # the middle base broke out first

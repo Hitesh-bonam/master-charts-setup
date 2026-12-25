@@ -111,6 +111,10 @@ bases:
   poke_stands_if_base_dies: true
   dead_poke_clean_pct: 0
   dead_poke_max_level: 3
+  # A breakout from an inner base leaves the lists once the base around it breaks down, unless it had gained 4% by then
+  # (12 fewer bases only we list, none of theirs lost; at 5% one is lost). Backtests keep such losers.
+  drop_if_outer_base_dies: true
+  drop_if_gain_under_pct: 4
   zigzag_pct: 4
   zigzag_atr_mult: 2.0                # swing size used to count contractions inside a base
   count_reset: 12m             # B1, B2 ... count the breakouts of the last 12 months (sma200 = since the last close under the 200-day)

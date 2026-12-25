@@ -452,7 +452,8 @@ def true_scale(df: pd.DataFrame, reset_gap: float = 0.21, max_gap_days: int = 30
       * price resets — a demerger, or an SME split nobody adjusted: a stock that never traded within `reset_gap`
         of its last close. Circuit limits (20%) make that impossible on a normal day; the exchange held a price
         discovery session. The history before is scaled so that day's open continues from the last close, as
-        BananaPatterns does (DCMSRIND 172 -> 51, HEGAM 728 -> 260, VEDL 774 -> 290 are not crashes)."""
+        BananaPatterns does (DCMSRIND 172 -> 51, HEGAM 728 -> 260, VEDL 774 -> 290 are not crashes);
+      * a bonus or split in NSE's own list (actions.py) that our prices still show as a fall: its exact ratio."""
     fixes = json.loads(SCALE_FIXES.read_text(encoding="utf-8")) if SCALE_FIXES.exists() else {}
     df = df.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
     same = df["symbol"].eq(df["symbol"].shift()).fillna(False).astype(bool)
@@ -469,6 +470,13 @@ def true_scale(df: pd.DataFrame, reset_gap: float = 0.21, max_gap_days: int = 30
     reset = (~idx & (pc > 5) & (df["high"] < pc * f * (1 - reset_gap)) & (days <= max_gap_days)
              & (df["open"] > 0)).to_numpy()
     f = np.where(reset, (df["open"] / pc).to_numpy(), f)
+    from . import actions
+    known = actions.load()["f"]
+    near = df.index[df["symbol"].isin({k.split("|")[0] for k in known}) & ~idx & (pc > 0) & (df["open"] > 0)]
+    for i, s, t, mo, mc in zip(near, df.loc[near, "symbol"], df.loc[near, "date"], (df["open"] / pc).loc[near], (df["close"] / pc).loc[near]):
+        r = known.get(f"{s}|{t:%Y-%m-%d}")
+        if r and r <= 0.8 and max(mo, mc) < r ** 0.5:          # both prices sit nearer the ratio than "no change": not adjusted yet
+            f[i] = r
     hit = np.nonzero(np.isfinite(f) & (f != 1.0))[0]
     if not len(hit):
         return df, {}

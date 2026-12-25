@@ -336,3 +336,26 @@ def test_split_stock_survives_yahoo_with_the_newest_day_missing(monkeypatch, tmp
     g = df[df["symbol"] == "GONE"]
     assert g["date"].max() == new_day and len(g) == len(days) + 1
     assert not df.duplicated(["symbol", "date"]).any()
+
+
+def test_official_bonus_and_split_ratios(monkeypatch, tmp_path):
+    from scanner import actions
+    f = actions.factor
+    assert f("BONUS 1:1") == 0.5 and f("BONUS 3:1") == 0.25 and f("FVSPLT FRM RS 10 TO RE 1") == 0.1
+    assert f("FV SPLT FRM RS 10 TO 2") == 0.2 and f("BON 1:1/FV SPLT RS10TORE1") == 0.05 and f("FV SPLIT RS.10/- TO RE.1/-") == 0.1
+    for p in ("DEMERGER", "RIGHTS 1:5@PRM RS 10/-", "SPLDIV - RS 5 PER SH", "AGM/DIV-FIN RS 2+SPL RS 5", "SCH AGMT-BONUS NCRPS 4:1",
+              "AGM/DIV-RS3/BON DEB 1:1", "SCHEME OF ARRANGEMENT"):
+        assert f(p) is None, p
+    text = "SERIES,SYMBOL,SECURITY,RECORD_DT,BC_STRT_DT,BC_END_DT,EX_DT,ND_STRT_DT,ND_END_DT,PURPOSE\n" \
+           "SM,SHETHJI,Shreeji,2026-12-14,,,2026-12-14,,,BONUS 1:1 \nN0,BOND,x,2026-12-14,,,2026-12-14,,,BONUS 1:1\n"
+    assert actions.parse(text) == {"SHETHJI|2026-12-14": 0.5}
+    # a bonus day that opens 13% up is scaled by the ratio, not by its open; one already adjusted is left alone
+    monkeypatch.setattr(data, "SCALE_FIXES", tmp_path / "none.json"); monkeypatch.setattr(actions, "FILE", tmp_path / "a.json")
+    raw = _stock("RAW", [273.6] * 5 + [164.15, 166.4]); raw.loc[5, ["open", "high"]] = [154.95, 164.15]
+    done = _stock("DONE", [136.8] * 5 + [132.0, 131.0]); small = _stock("SMALL", [100.0] * 5 + [78.0, 79.0]); small.loc[5, ["open", "high"]] = [77.0, 82.0]
+    day = f"{raw['date'][5]:%Y-%m-%d}"
+    (tmp_path / "a.json").write_text(data.json.dumps({"days": [], "f": {f"RAW|{day}": 0.5, f"DONE|{day}": 0.5, f"SMALL|{day}": 0.75}}))
+    out, ch = data.true_scale(pd.concat([raw, done, small], ignore_index=True))
+    c = {s: g["close"].to_numpy() for s, g in out.groupby("symbol")}
+    assert np.allclose(c["RAW"][:5], 136.8) and np.allclose(c["DONE"], done["close"]) and np.allclose(c["SMALL"][:5], 75)
+    assert ch["RAW"][0][1] == 0.5 and "DONE" not in ch

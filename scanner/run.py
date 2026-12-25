@@ -365,6 +365,9 @@ def main(argv=None):
             log.info("BSE-only stocks added: %d", len(extra))
     ath = data_mod.ath_on_daily_scale(ath, stocks)
     if cfg["data"].get("one_scale", True):
+        if not args.offline:
+            from . import actions
+            actions.update(sorted(df.loc[df["symbol"] == "^NSEI", "date"].unique()))
         stocks, rescaled = data_mod.true_scale(stocks)
         stocks = data_mod.official_special_sessions(stocks)      # after true_scale: it needs both sides on one scale
         ath = data_mod.scale_ath(ath, rescaled)

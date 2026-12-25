@@ -1,5 +1,15 @@
 [
  {
+  "d": "2026-12-25",
+  "t": "Exact prices after a bonus or split",
+  "s": "Older prices now use the official ratio from NSE's own notice. A few charts, such as Shreeji Global, Choice International and Utssav CZ Gold, had been adjusted by the opening price instead and showed a move that never happened."
+ },
+ {
+  "d": "2026-12-25",
+  "t": "Cleaner Played out lists",
+  "s": "A weak breakout from a small base is removed once the bigger base around it breaks down."
+ },
+ {
   "d": "2026-12-24",
   "t": "Breakouts that failed fast are listed",
   "s": "A stock that closed over its pivot, fell back and then broke down now shows under Played out. Before, it disappeared from the lists. A breakout is also confirmed as soon as it closes above its base's highest high."
