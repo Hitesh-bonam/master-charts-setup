@@ -600,13 +600,21 @@
   const indDot = (ind) => { const q = indQ(ind); return q ? `<i class="qd ${q}" data-tip="${esc(`${ind}: ${QUADS[q][0].toLowerCase()} (${QUADS[q][1]}). Industry RS ${Math.round(S.X.ind[ind][0])}, ${S.X.ind[ind][1] > 0 ? "+" : ""}${Math.round(S.X.ind[ind][1])} over the last month.`)}"></i>` : ""; };
   const tvSym = (r) => `${r.ser ? "NSE" : "BSE"}:${r.s.replace(/\.B$/, "").replace(/[&-]/g, "_")}`;          // TradingView writes M&M as M_M
   const tvLink = (r) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym(r))}`;
-  // Investing.com names its pages its own way (PANORAMA is PANM there), so no link can be built from a symbol.
-  // Known pages open directly; for the others its own search opens with the ISIN filled in, which finds the company.
-  // (No search engine in between: whether one jumps to the first result differs from browser to browser.)
-  const invFind = (sym, name) => `https://in.investing.com/search/?q=${encodeURIComponent(S.X.isin[sym] || name || sym)}`;
-  const invBtn = (sym, name) => (S.X.inv[sym]
-    ? `<a class="btn small" href="https://in.investing.com/equities/${S.X.inv[sym]}" target="_blank" rel="noopener" title="Opens this company's own page on Investing.com">Investing ↗</a>
-        ` : "") + `<a class="btn small" href="${invFind(sym, name)}" target="_blank" rel="noopener" title="Opens Investing.com's search with this company found: click the first result">Investing search ↗</a>`;
+  // Investing.com: one button that opens the stock's chart. Its candlestick chart needs its own page name (PANORAMA is PANM there),
+  // which can't be worked out; where we don't know it, its second chart page opens, whose address is built from the exchange symbol
+  // (a BSE-only stock: its BSE code) and the chart's settings, exactly as Investing's own "copy a shareable link" button writes it.
+  function invLink(r) {
+    const page = S.X.inv[r.s];
+    if (page) return `https://in.investing.com/equities/${page.replace(/(\?|$)/, "-chart$1")}`;
+    const ex = r.ser ? "NSEI" : "BSE", code = r.ser ? r.s : S.X.bse[r.s];
+    if (!code) return `https://in.investing.com/search/?q=${encodeURIComponent(S.X.isin[r.s] || r.n || r.s)}`;
+    const end = Date.parse(todayIST()), t = `${ex}:${code}`, key = "asset_price_close_adj";
+    const q = { chartType: "timeseries", fullTickers: [t], assets: [{ ticker: t, assetName: r.n || r.s }], metricKeys: [key],
+      metricsList: [{ key, charts: true, currency: "trading", datatype: "number", default_period: "D", format: "$[$$]", name: "Price Close (Div & Split Adjusted)", periods: ["D"], presentment: "quote", screener: true, category: "valuation", export_restrictions: false }],
+      scaleYAxis: false, showPointLabels: false, startDate: end - 365 * 864e5, endDate: end, dateRangeType: "365D", reportingPeriodType: "D",
+      hasCrossSectionMetricsOnly: false, includePeers: [], peers: [], currencyCode: "INR" };
+    return `https://in.investing.com/pro/${ex}:${encodeURIComponent(code)}/charts/q/${btoa(encodeURIComponent(JSON.stringify(q)))}`;
+  }
   // Google Finance opens a stock's own page from its exchange symbol (Investing.com's page names are its own).
   // It has no NSE SME stocks: those open on Screener.in instead.
   const isSme = (r) => r.ser === "SM" || r.ser === "ST";
@@ -1348,7 +1356,7 @@
         <a class="btn small" href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a>
         ${isSme(r) ? "" : `<a class="btn small" href="${gfLink(r)}" target="_blank" rel="noopener">Google Finance ↗</a>`}
         <a class="btn small" href="${scrLink(r)}" target="_blank" rel="noopener">Screener.in ↗</a>
-        ${invBtn(r.s, r.n)}
+        <a class="btn small" href="${esc(invLink(r))}" target="_blank" rel="noopener" title="Opens this stock's chart on Investing.com">Investing ↗</a>
       </div>
       <div class="card bigchart" id="bigcard"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
         <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>

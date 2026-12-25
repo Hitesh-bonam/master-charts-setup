@@ -1,6 +1,11 @@
 [
  {
   "d": "2026-12-25",
+  "t": "One Investing button, straight to the chart",
+  "s": "Every stock, NSE, BSE and SME, now has a single Investing button that opens its chart on Investing.com. There is no search page in between any more."
+ },
+ {
+  "d": "2026-12-25",
   "t": "Failed poke alerts name the right price",
   "s": "A failed poke alert now shows the pivot of the base that was really poked, the day it closed above it, and only appears on the day it falls back under. Some earlier alerts named another base's pivot."
  },

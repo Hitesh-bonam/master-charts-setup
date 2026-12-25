@@ -240,9 +240,9 @@ def company_ids(syms: list[str]) -> dict[str, dict]:
     """The codes other websites know a company by: {"isin": {symbol: ISIN}, "bse": {symbol: BSE code},
     "inv": {symbol: page name on Investing.com}}.
 
-    Investing.com uses its own short names (PANORAMA is PANM there), so our symbol often finds nothing;
-    its search does know every ISIN. Its page names can't be worked out, so the known ones are kept in
-    investing_pages.json (from the open-source investpy project, plus pages opened by hand). BSE's stock pages open by BSE code."""
+    Investing.com's candlestick chart needs its own page name (PANORAMA is PANM there), which can't be worked out: the known ones
+    are kept in investing_pages.json (from the open-source investpy project, plus pages opened by hand). For the others the website
+    opens its other chart page, whose address holds the NSE symbol or BSE code. BSE's stock pages open by BSE code."""
     try:
         nse = pd.read_csv(DATA / "symbols.csv", dtype=str)
         isin = {s: i.strip() for s, i in zip(nse["symbol"], nse["isin"]) if isinstance(i, str) and i.strip().startswith("IN")}
