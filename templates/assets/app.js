@@ -1585,7 +1585,7 @@
             t: `Base from ${dm(f.start)} · ${n2(M.baseWk, 0)} week${Math.round(M.baseWk) === 1 ? "" : "s"} long · ${n2(M.baseDepth, 0)}% deep${sq.length ? ` · tested the pivot ${sq.length} time${sq.length === 1 ? "" : "s"}` : ""}.` });
           if (sq.length) ev.push({ i, d: sq[sq.length - 1], k: "squat", h: "Squat", t: `Went above the ${pv} pivot and closed back under${sq.length > 1 ? ` — ${sq.length} times: ${dmList(sq)}` : ""}.` });
           if (so.length) ev.push({ i, d: so[so.length - 1], k: "shake", h: "Shakeout", t: `Dipped under the base low and closed back above it${so.length > 1 ? ` — ${so.length} times: ${dmList(so)}` : ""}.` });
-          if (r.fpd && r.fpd >= f.start) ev.push({ i, d: r.fpd, k: "fpoke", h: "Failed poke", t: `Closed above the ${pv} pivot, then fell back inside.` });
+          if (f.fp) ev.push({ i, d: f.fp[0], k: "fpoke", h: "Failed poke", t: `Closed above the ${inr(f.fp[1])} pivot, then back under it on ${dm(f.fp[2])}. The pivot is now ${pv}.` });
           ev.push({ i, d: f.start, k: "join", h: "New base", t: `A new base under ${pv} — ${n2(M.baseWk, 0)} weeks, ${n2(M.baseDepth, 1)}% deep, ${M.level > 1 ? `level ${M.level} (inside a higher base)` : "starting from the all-time high"}.` });
         } else {
           const e = c.x, off = playedOff(e, rule), played = off && off[0] <= e.since;

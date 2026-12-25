@@ -514,7 +514,7 @@ class Engine:
                             poked.append((ct, st_pl[k], (st_s[k], st_p[k], t, cnt + 1, near), outer_start(k, t - 1)))
                 carry = [k for k in failed + raised if st_pl[k] != math.inf and ok(k, t - 1)]
                 keep = min(carry) if carry else None           # the oldest real base carries on
-                if keep is not None and keep in pokes:
+                if keep is not None and keep in pokes and t - st_s[keep] >= ms:     # (a younger base only raises its lid)
                     res.fpokes.append((t, st_s[keep], st_p[keep]))
                 tr = self.trace
                 for k in seg:
@@ -873,6 +873,11 @@ def analyze(arr: dict, cfg: dict, stock_at, pre_ath=None, window: int | None = N
         m.update(level=lvl, overhead=round((over / p - 1) * 100, 2) if over else 0.0)
         m["nested"] = sum(1 for (s2, p2, l2, o2) in forming_raw if l2 > lvl)
         types = types_of({**sm_now, **m}, cfg)
+        # this base's last failed poke: [day it closed over the lid, that lid, day it closed back under it]
+        fp = max((x for x in w.fpokes if x[1] == s), default=None)
+        back = next((i for i in range(fp[0] + 1, n) if eng.c[i] < fp[2]), None) if fp else None
+        m["fp"] = None if back is None else [eng.dates[fp[0]].strftime("%Y-%m-%d"), round(float(fp[2]), 2),
+                                             eng.dates[back].strftime("%Y-%m-%d")]
         num, nxt = nxt, nxt + 1
         forming.append({
             "s": s, "start": eng.start_date(s).strftime("%Y-%m-%d"), "num": num, "types": types,

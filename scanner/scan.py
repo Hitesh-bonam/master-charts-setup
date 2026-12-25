@@ -151,6 +151,7 @@ def build_row(sym: str, res: dict, info: dict) -> dict:
             "sq": [dates[i].strftime("%Y-%m-%d") for i in m.get("squatIdx", [])][-12:],
             "so": [dates[i].strftime("%Y-%m-%d") for i in m.get("shakeIdx", [])][-6:],
             "cons": m.get("cons", []),
+            "fp": m.get("fp"),
         })
     row["f"] = forming
     eps = []
@@ -168,6 +169,5 @@ def build_row(sym: str, res: dict, info: dict) -> dict:
     # most recent failed poke / squat inside the window (for pills)
     fps = res["marks"].get("fp", [])
     row["fpd"] = dates[w0 + fps[-1]].strftime("%Y-%m-%d") if fps else None
-    row["fpx"] = int(len(res["arr"]["c"]) - 1 - w0 - fps[-1]) if fps else None   # sessions since it
     row["sqd"] = dates[w0 + max(sq_recent)].strftime("%Y-%m-%d") if sq_recent else None
     return row

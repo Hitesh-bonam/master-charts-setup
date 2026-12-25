@@ -312,6 +312,27 @@ def test_a_base_is_forming_once_it_is_two_weeks_old(days, listed):
     assert any(abs(f["m"]["pivot"] - 100) < 1e-9 for f in res["forming"]) is listed
 
 
+def test_a_failed_poke_belongs_to_the_base_that_was_poked():
+    """M&M, 24 Dec 2026: a days-old base near the bottom raised its lid, and the alert named the main base's far higher lid.
+    Only a base old enough to break out has failed pokes, and each base carries its own: day, lid, day back under it."""
+    from scanner.bases import analyze
+    up = list(np.linspace(60, 100, 260))
+    big = [97, 95, 93, 91, 89, 87, 85, 84, 83, 82]
+    young = big + [85, 84, 83.5, 85.2, 84.5, 84.2]                             # 85 -> 85.2: a 3-day-old base raises its lid
+    old = big + [84, 86, 88, 90, 92, 94, 96, 98, 100.1, 100.05, 99, 98]        # over the 100 lid, under its 101 high, back on day 3
+
+    def fp(tail):
+        arr = make_arr(up + tail, spread=0.001)
+        arr["h"][259] = 101.0
+        r = analyze(arr, CFG, lambda t: {})
+        return r["walk"].fpokes, {f["s"]: f["m"]["fp"] for f in r["forming"]}, [str(x)[:10] for x in r["engine"].dates]
+    pokes, by, _ = fp(young)
+    assert pokes == [] and not any(by.values())
+    pokes, by, days = fp(old)
+    assert [(p[0], p[1]) for p in pokes] == [(278, 259)]
+    assert by[259] == [days[278], 100.0, days[280]]
+
+
 def test_poke_days_count_in_a_young_bases_highest_price():
     """Subex, Dec 2026: lid 21.14 (high 22.00), a poke to 21.18 whose day ran to 22.20, then a close at 22.01. That is over
     the first high but under the poke's: only another poke. The base keeps its start, as on BananaPatterns."""

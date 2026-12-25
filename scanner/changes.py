@@ -140,9 +140,11 @@ def events_for(stages: dict, prev: dict, rows_by_sym: dict, today: str, screens:
                     if _was(before, "forming") is None:
                         ev.append({"k": "join", "s": sym, "t": f"is forming a base: {lab}, "
                                                                 f"{abs(m['ext']):.1f}% under its {_rs(m['pivot'])} pivot."})
-                    if row.get("fpx") == 1:
-                        ev.append({"k": "fpoke", "s": sym, "t": f"failed poke — closed above its pivot yesterday but "
-                                                                 f"back under it today; the base goes on with its lid at "
+                    fp = info["base"].get("fp")          # [day over the lid, that lid, day back under it], of this very base
+                    if fp and fp[2] == today:
+                        day = f"{int(fp[0][8:])} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(fp[0][5:7]) - 1]}"
+                        ev.append({"k": "fpoke", "s": sym, "t": f"failed poke — closed above its {_rs(fp[1])} pivot on {day} "
+                                                                 f"but back under it today; the base goes on with its lid at "
                                                                  f"{_rs(m['pivot'])}."})
                     sq = info["base"].get("sq") or []
                     if sq and sq[-1] == today:
