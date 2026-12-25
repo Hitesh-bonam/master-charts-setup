@@ -177,39 +177,39 @@ class Panel:
     # ------------------------------------------------------------------ RS rating
     @cached_property
     def weighted_return(self) -> pd.DataFrame:
-        weights = {int(k): float(v) for k, v in self.cfg["indicators"]["rs_weights"].items()}
-        num = pd.DataFrame(0.0, index=self.dates, columns=self.symbols)
-        den = pd.DataFrame(0.0, index=self.dates, columns=self.symbols)
+        """The return the RS rating ranks. As on BananaPatterns, a stock needs every lookback (a full year of prices),
+        and a stock that stops trading stays in the ranking, at its last close, for `rs_active_sessions`."""
+        ind = self.cfg["indicators"]
         c = self.closef
-        for n, w in sorted(weights.items()):
-            r = c / c.shift(n) - 1
-            ok = r.notna()
-            num += r.fillna(0) * w
-            den += ok * w
-        wr = num / den.replace(0, np.nan)
-        shortest = min(weights)
-        return wr.where((c / c.shift(shortest)).notna() & self.close.notna())
+        wr = sum(float(w) * (c / c.shift(int(n)) - 1) for n, w in ind["rs_weights"].items())
+        active = self.close.notna().rolling(int(ind.get("rs_active_sessions", 252)), min_periods=1).sum() > 0
+        return wr.where(active)
+
+    @staticmethod
+    def _rating(below, n):
+        """1-99 from the number of stocks below and the number ranked (the small amount guards float noise)."""
+        return (1 + np.floor(98 * below / n + 1e-9)).clip(1, 99)
 
     @cached_property
     def rs(self) -> pd.DataFrame:
-        """RS rating 1-99: percentile of the weighted return against every listed stock that day."""
-        pct = self.weighted_return.rank(axis=1, pct=True)
-        return (pct * 99).clip(1, 99).round()
+        """RS rating 1-99: the share of all ranked stocks this one beats that day (matches BananaPatterns' numbers)."""
+        wr = self.weighted_return
+        return self._rating(wr.rank(axis=1, method="min").sub(1), wr.notna().sum(axis=1).replace(0, np.nan).to_numpy()[:, None])
 
     def rs_of(self, wr_series: pd.Series) -> pd.Series:
         """RS rating of an outside series (an index) against the stock universe, day by day."""
         wr_all = self.weighted_return.reindex(wr_series.index)
         out = pd.Series(np.nan, index=wr_series.index)
         vals = wr_all.to_numpy()
-        for i, (d, x) in enumerate(wr_series.items()):
+        for i, x in enumerate(wr_series):
             if not np.isfinite(x):
                 continue
             row = vals[i]
-            row = np.sort(row[np.isfinite(row)])
+            row = row[np.isfinite(row)]
             if len(row) < 50:
                 continue
-            out.iloc[i] = np.searchsorted(row, x) / len(row)
-        return (out * 99).clip(1, 99).round()
+            out.iloc[i] = self._rating((row < x).sum(), len(row))
+        return out
 
     @cached_property
     def rs_mom(self) -> pd.DataFrame:

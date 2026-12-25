@@ -306,3 +306,11 @@ def test_a_breakout_leaves_the_lists_when_the_base_around_it_breaks_down():
     assert not _bo(head + [92, 92.5, 92.2, 91, 90.5, 90.2] + down, drop_if_outer_base_dies=False)[0].orphans
     assert (s, b) not in _bo(head + [92, 93, 94, 94.5, 93, 92] + down, **on)[0].orphans              # it had gained 5%
     assert (s, b) not in _bo(head + [92, 92.5, 92.2, 96, 97, 98, 97, 96, 96, 96] + down, **on)[0].orphans   # the middle base broke out first
+
+
+@pytest.mark.parametrize("days,listed", [(9, False), (10, True)])
+def test_a_base_is_forming_once_it_is_two_weeks_old(days, listed):
+    """10 sessions after its peak: BananaPatterns says 'a new base is forming — 2 wks' that day."""
+    arr = make_arr(list(np.linspace(40, 100, 200)) + [96 + (i % 2) for i in range(days)])
+    res = analyze(arr, CFG, stock_at_factory(arr))
+    assert any(abs(f["m"]["pivot"] - 100) < 1e-9 for f in res["forming"]) is listed

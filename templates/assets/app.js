@@ -197,7 +197,7 @@
     tcount: ["Contractions", "", "Number of pullbacks (zigzag) inside the base — the T-count of a VCP."],
     tdecr: ["Each tighter", "", "1 if every pullback was shallower than the one before."],
     tlast: ["Last contraction", "%", "Depth of the latest pullback, in %."],
-    rs: ["RS", "", "Relative strength rating 1–99: weighted 3/6/9/12-month return (40/20/20/20) ranked against every NSE stock."],
+    rs: ["RS", "", "Relative strength rating 1–99: weighted 3/6/9/12-month return (40/20/20/20) ranked against every NSE and BSE stock."],
     rsMom: ["RS Δ1m", "", "Change in RS rating over the last month (21 sessions)."],
     vs50: ["vs 50D", "%", "Close vs the 50-day simple moving average."],
     vs150: ["vs 150D", "%", "Close vs the 150-day simple moving average."],
@@ -2535,7 +2535,7 @@
         <li><b>HVQ / HVY / HVE</b>: the highest volume of the quarter / the year / ever.</li></ul>
       <h3>Every screen's rules</h3>${Object.entries(scr).map(([k, v]) => `<p><b>${esc(k)}</b> — ${esc(v.blurb || "")}<br><span class="muted tiny">${esc(v.combine ? `${v.mode === "all" ? "On all of" : "On any of"}: ${v.combine.join(", ")}` : ruleTxt(v.rules || {}))}</span></p>`).join("")}
       <p>Every screen also needs the liquidity floor: market cap ≥ ₹${U.min_mcap_cr} cr, median daily turnover ≥ ₹${U.min_turnover_cr} cr and price ≥ ₹${U.min_price}. A rule is checked on the value as shown (a tightening of 0.904 shows as 0.90× and passes "≤ 0.90"). Build your own screens with <b>+ New screen</b>.</p>
-      <h3>RS rating</h3><p>Each stock's 3, 6, 9 and 12-month returns are weighted 40/20/20/20 and ranked against every NSE stock that day, from 1 (weakest) to 99 (strongest).</p>
+      <h3>RS rating</h3><p>Each stock's 3, 6, 9 and 12-month returns are weighted 40/20/20/20 and ranked against every NSE and BSE stock that day, from 1 (weakest) to 99 (strongest). A stock needs a full year of prices to be ranked; before that it shows NA.</p>
       <h3>Alerts, watchlist and users</h3><ul>
         <li><b>Recent alerts</b>: every new base, fresh breakout, start of a climb and played-out stock, once, on the day it happens.</li>
         <li><b>Price alerts</b>: a stock and a level; you are told the first time it touches or closes beyond it.</li>

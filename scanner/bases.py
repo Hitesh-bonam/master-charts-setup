@@ -10,7 +10,7 @@ THE MODEL (BananaPatterns-style)
 * Bases nest. At any moment the open bases form a stack of falling pivots: the bottom one
   started at the all-time high (level 1, "blue sky"), the ones above it are inner bases
   (level 2, 3, ...). A close that clears several pivots breaks out of all of them at once.
-* A base counts once it is older than `bases.min_weeks` (weeks = sessions / 5).
+* A base counts once it is `bases.min_weeks` old (weeks = sessions / 5).
 
 MEASURES (for a base that started on day s, judged on day t)
 ------------------------------------------------------------
@@ -840,8 +840,10 @@ def analyze(arr: dict, cfg: dict, stock_at, pre_ath=None, window: int | None = N
     nxt = len(counted) + 1
 
     # ---- forming bases (judged today)
+    # min_sess counts to the breakout day, and a breakout is judged on the day before: a base it can already
+    # break out of tomorrow (exactly 2 weeks old) is on the forming list today, as on BananaPatterns
     forming_raw = [(s, p, k + 1, (w.stack[k - 1][1] if k > 0 else None))
-                   for k, (s, p) in enumerate(w.stack) if (last - s) >= eng.min_sess and eng.is_peak(s)]
+                   for k, (s, p) in enumerate(w.stack) if (last - s) >= eng.min_sess - 1 and eng.is_peak(s)]
     forming = []
     sm_now = stock_at(last)
     for s, p, lvl, over in forming_raw:

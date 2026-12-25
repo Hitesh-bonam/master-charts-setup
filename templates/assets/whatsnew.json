@@ -1,6 +1,21 @@
 [
  {
   "d": "2026-12-25",
+  "t": "A truer RS rating",
+  "s": "RS now ranks only real companies with a full year of prices. 336 exchange-traded funds and very new listings had been counted in it, which moved every rating by a few points. The VCP and Blue sky screens now use RS 70 and up."
+ },
+ {
+  "d": "2026-12-25",
+  "t": "New bases show a day earlier",
+  "s": "A base now joins the Forming list on the day it is two weeks old. Before, it appeared one trading day late."
+ },
+ {
+  "d": "2026-12-25",
+  "t": "More direct Investing pages",
+  "s": "34 more large companies, such as LIC, Eternal, Hyundai and Jio Financial, now open straight on their own Investing.com page."
+ },
+ {
+  "d": "2026-12-25",
   "t": "Market holidays",
   "s": "The top bar now says Market closed on NSE holidays, with the holiday's name. It wrongly said Market open on Christmas morning."
  },

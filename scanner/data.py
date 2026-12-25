@@ -1153,6 +1153,14 @@ __all__ = ["update_prices", "load_prices", "panels", "fetch_ath_before_start", "
 DELISTED_FILE = DATA / "nse_delisted.parquet"
 
 
+def really_delisted(dl: pd.DataFrame) -> pd.DataFrame:
+    """Only the companies that stopped trading. The file is made from "not on NSE's equity list", which is also true of
+    every exchange-traded fund: those still traded on the file's last day, and must not be ranked against stocks."""
+    if dl.empty:
+        return dl
+    return dl[dl.groupby("symbol")["date"].transform("max") < dl["date"].max()]
+
+
 def build_delisted(listed_symbols: set, listed_isins: set, start: str = "2016-01-01", end: str = "2024-01-01", workers: int = 6) -> pd.DataFrame:
     """History of every stock in NSE's daily files from `start` that is not on NSE's list today,
     split-adjusted with NSE's previous close (NSE adjusts it on the ex-date). Saved to DELISTED_FILE."""
@@ -1166,7 +1174,8 @@ def build_delisted(listed_symbols: set, listed_isins: set, start: str = "2016-01
             got = list(ex.map(bhavcopy_any, days[i:i + 120]))
         for b in got:
             if b is not None and len(b):
-                frames.append(b[~b["symbol"].isin(listed_symbols) & ~b["isin"].isin(listed_isins)])
+                frames.append(b[~b["symbol"].isin(listed_symbols) & ~b["isin"].isin(listed_isins)
+                                & ~b["isin"].astype(str).str.startswith("INF")])        # (INF = a fund's units)
         log.info("NSE files for stocks no longer listed: %d/%d days", min(i + 120, len(days)), len(days))
     allb = pd.concat(frames, ignore_index=True)
     for k in ("open", "high", "low", "close", "volume", "prev"):

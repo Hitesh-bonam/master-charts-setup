@@ -69,6 +69,7 @@ data:
 # ---------------------------------------------------------------------------
 indicators:
   rs_weights: {63: 0.4, 126: 0.2, 189: 0.2, 252: 0.2}   # RS rating weights by lookback
+  rs_active_sessions: 252      # a stock that stops trading stays in the RS ranking this long (143 of 159 BananaPatterns ratings exact)
   rs_momentum_sessions: 21     # "Δ vs last month" for the strength map
   quadrant_rs_split: 50        # strong vs weak on the strength map
   ma_partial_history: true     # moving averages start on a stock's first days (BananaPatterns does)
@@ -79,7 +80,7 @@ indicators:
 
 # ---------------------------------------------------------------------------
 bases:
-  min_weeks: 2.0               # a base must be OLDER than this (weeks = sessions ÷ 5): 10+ sessions
+  min_weeks: 2.0               # a base counts from this age on (weeks = sessions ÷ 5): 10 sessions
   confirm_breakout: true       # a breakout needs the next close at/above the pivot too; else a failed poke raises the lid
   confirm_sessions: 5          # ...for this many closes (a close back under the pivot within them = failed poke), the week a breakout counts as fresh
   confirm_skip_mode: line      # ...unless it closed above the base's highest intraday high
@@ -116,7 +117,7 @@ bases:
   tie_moves_start: true        # a close equal to the top lid moves that base's start to the later day
   tie_is_poke: true            # ...and, like a poke, its high does not count in a young base's line
   followthrough_sessions: 5    # an old base's breakout that holds must also close higher within 5 sessions...
-  followthrough_pct: 0.75      # ...by this %, else it only raises the lid (0.75-1% best on all four reference sets)
+  followthrough_pct: 0.5       # ...by this %, else it only raises the lid (0 to 0.65 all score the same; 0.75 loses one base and two start days)
   confirm_next_higher: true    # ...unless the next close is higher still and above the base's highest intraday high: then it is confirmed at once
   confirm_next_higher_mode: line   # (all = any higher next close; inner = innermost base only) — line: 610 -> 625 same-day starts
   confirm_clears_high_sessions: 10 # ...or a close above that high comes within 10 sessions, before any close back under the lid (all 13
@@ -173,12 +174,12 @@ screens:
       vs200: [0, null]
       fromHigh: [0, 30]
       aboveLow: [15, null]
-      rs: [69, 99]                # (our rating can sit a point under BananaPatterns': their 70 is our 69)
+      rs: [70, 99]
   Blue sky:
     blurb: "Basing at its all-time high — open sky above, no trapped sellers."
     rules:
       level: [1, 1]
-      rs: [69, 99]                # (our rating can sit a point under BananaPatterns': their 70 is our 69)
+      rs: [70, 99]
       ext: [-20, 0]
   Multi-year breakouts:
     blurb: "A year-plus base finally releasing — a long coil turning back up."

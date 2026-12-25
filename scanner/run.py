@@ -331,7 +331,7 @@ def main(argv=None):
         # trading are included"): from the delisted file, plus any cached stock no longer on NSE's list
         gone = df[~df["symbol"].isin(sym_set) & ~df["symbol"].isin(set(INDICES))]
         if data_mod.DELISTED_FILE.exists():
-            dl = pd.read_parquet(data_mod.DELISTED_FILE)
+            dl = data_mod.really_delisted(pd.read_parquet(data_mod.DELISTED_FILE))
             dl = dl[~dl["symbol"].isin(sym_set) & ~dl["symbol"].isin(set(gone["symbol"]))]
             gone = pd.concat([gone, dl], ignore_index=True)
         if args.asof:
