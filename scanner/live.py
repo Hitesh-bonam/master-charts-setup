@@ -34,6 +34,12 @@ def market_open(now: datetime) -> bool:
     return OPEN <= now.time() <= CLOSE
 
 
+def trading(now: datetime, day: str | None) -> bool:
+    """Open by the clock, and not a holiday nobody listed: half an hour after the opening bell the newest bar must
+    be today's (Yahoo runs 15-20 minutes behind)."""
+    return market_open(now) and (day == now.strftime("%Y-%m-%d") or now.time() < dtime(9, 45))
+
+
 # Yahoo keeps today's price of these NSE series under a name of its own: ACCPL-SM.NS, EMBASSY-RR.NS
 YAHOO_SERIES = {"SM": "-SM", "ST": "-SM", "RR": "-RR", "IV": "-IV"}
 
@@ -137,7 +143,7 @@ def main(argv=None) -> int:
     day, q = quotes(tk_map, closes, asof)
     # keep only today's bars: a stock with no trade yet today must not show yesterday's bar as today's
     q = {s: v[:6] for s, v in q.items() if v[6] == day}
-    out = {"t": now.strftime("%Y-%m-%d %H:%M"), "day": day, "open": market_open(now), "n": len(q), "q": q}
+    out = {"t": now.strftime("%Y-%m-%d %H:%M"), "day": day, "open": trading(now, day), "n": len(q), "q": q}
     Path(a.out).write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
     log.info("wrote %s: %d quotes for %s, market %s", a.out, len(q), day, "open" if out["open"] else "closed")
     return 0 if q else 1

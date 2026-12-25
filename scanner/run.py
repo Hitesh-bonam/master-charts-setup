@@ -525,6 +525,7 @@ def main(argv=None):
         "fields": {"m": M_FIELDS, "sm": SM_FIELDS, "po": PO_KEYS},
         "screens": {k: {**v, "slug": slug(k), "abbr": LABEL_ABBR.get(k)} for k, v in cfg["screens"].items()},
         "stages": cfg["stages"], "universe": cfg["universe"], "tags": cfg.get("tags", {}),
+        "holidays": {str(d): n for d, n in (cfg["site"].get("holidays") or {}).items() if str(d) > asof},
         "round_shown": bool(cfg.get("screens_round_as_shown", False)),
         "ma_full_days": bool(cfg.get("ma_rules_need_full_days")),
         "indices": {k: v for k, v in INDICES.items()}, "index_lists": sorted(im.get("members", {}).keys()),

@@ -308,19 +308,22 @@
   function istNowParts() {
     const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
     const g = (t) => (p.find((x) => x.type === t) || {}).value;
-    return { wd: g("weekday"), m: +g("hour") * 60 + +g("minute") };
+    return { wd: g("weekday"), m: +g("hour") * 60 + +g("minute"), day: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) };
   }
+  // today's holiday from the list, unless today has a live price after all (a date NSE moved, or Diwali's Muhurat session)
+  const holidayToday = () => { const d = istNowParts().day; return S.live && S.live.day === d ? null : (S.R.holidays || {})[d] || null; };
   function marketIsOpen() {
-    const { wd, m } = istNowParts();
-    if (wd === "Sat" || wd === "Sun") return false;
-    if (S.live && S.live.day && S.live.open === false && m >= 9 * 60 + 15 && m <= 15 * 60 + 30 && S.live.t && S.live.t.slice(11) >= "09:30") return false;  // holiday
+    const { wd, m, day } = istNowParts();
+    if (wd === "Sat" || wd === "Sun" || holidayToday()) return false;
+    // a holiday missing from the list: the job looked today, well after the opening bell, and nothing had traded
+    if (S.live && S.live.open === false && S.live.day !== day && String(S.live.t).slice(0, 10) === day && S.live.t.slice(11) >= "09:30") return false;
     return m >= 9 * 60 + 15 && m <= 15 * 60 + 30;
   }
   function showMarketStatus() {
     const el = $("#asof"); if (!el) return;
     const open = marketIsOpen();
     let t = asofHTML();
-    const st = `<span class="mk-dot ${open ? "on" : ""}"></span><b>Market ${open ? "open" : "closed"}</b>`;
+    const st = `<span class="mk-dot ${open ? "on" : ""}"></span><b>Market ${open ? "open" : "closed"}</b>${!open && holidayToday() ? ` today for ${esc(holidayToday())}` : ""}`;
     if (liveOn()) t = `${st} · prices at <b>${esc(t12(S.live.t.slice(11)))} IST</b> on ${esc(dFull(S.live.day))} <span class="muted">(delayed up to ~20 min; ${open ? "they update every 30 min as the market moves" : "the end-of-day build replaces them after the close"})</span> · bases and screens use the ${esc(dMin(S.R.asof))} close`;
     else t = `${st} · ${t}`;
     el.innerHTML = t;

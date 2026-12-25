@@ -14,6 +14,21 @@ site:
   # The site needs a fine-grained token with Contents read/write on this one repository, saved as the
   # Actions secret PROFILE_TOKEN of this repo. With no secret the profiles stay in each browser only.
   profile_repo: "Hitesh-bonam/master-charts-profiles"
+  # Weekday trading holidays, only for the "Market open / closed" label. The jobs do not use this list: they look
+  # at whether the market really traded, so a date NSE moves later never costs a day of data. NSE publishes the
+  # next year's list each December. 2027-10-29 also has a short Muhurat session in the evening or afternoon.
+  holidays:
+    "2026-12-25": "Christmas"
+    "2027-01-26": "Republic Day"
+    "2027-03-10": "Id-Ul-Fitr"
+    "2027-03-22": "Holi"
+    "2027-03-26": "Good Friday"
+    "2027-04-14": "Ambedkar Jayanti"
+    "2027-04-15": "Ram Navami"
+    "2027-04-19": "Mahavir Jayanti"
+    "2027-05-17": "Bakri Id"
+    "2027-06-16": "Muharram"
+    "2027-10-29": "Diwali"
 
 # ---------------------------------------------------------------------------
 universe:

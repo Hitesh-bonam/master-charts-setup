@@ -64,3 +64,20 @@ def test_yahoo_names_by_series():
     from scanner.live import yahoo_name
     assert [yahoo_name("X", s) for s in ("EQ", "BE", None, "SM", "ST", "RR", "IV")] == \
         ["X.NS", "X.NS", "X.BO", "X-SM.NS", "X-SM.NS", "X-RR.NS", "X-IV.NS"]
+
+
+def test_a_holiday_nobody_listed_is_not_open():
+    from datetime import datetime
+    from scanner.live import trading
+    at = lambda h, m, d=25: datetime(2026, 12, d, h, m)
+    assert not trading(at(9, 45), "2026-12-24") and not trading(at(12, 0), "2026-12-24") and not trading(at(12, 0), None)
+    assert trading(at(9, 20), "2026-12-24")                       # Yahoo is still behind this early
+    assert trading(at(12, 0, 24), "2026-12-24") and not trading(at(15, 45, 24), "2026-12-24")
+    assert not trading(at(12, 0, 26), "2026-12-26")               # Saturday
+
+
+def test_listed_holidays_are_weekdays():
+    from datetime import date
+    from scanner.config import load_config
+    h = load_config()["site"]["holidays"]
+    assert len(h) >= 11 and all(date.fromisoformat(d).weekday() < 5 and n for d, n in h.items())
