@@ -3,10 +3,11 @@
 THE MODEL (BananaPatterns-style)
 --------------------------------
 * A base starts on a day whose close is higher than every close after it; that close is the
-  base's **pivot** (its "lid"). The base lasts until a close goes above the pivot — the
-  **breakout** — and the next session also closes at or above the pivot.
-* A close above the pivot that falls back under it the very next session is a **failed poke**:
-  the base carries on and its lid rises to the poke's close (BananaPatterns' rule).
+  base's **pivot** (its "lid"). The base lasts until its **breakout**.
+* A close above the pivot is the breakout when it is also above the highest price the base has seen, or
+  when a later close is, or when the lid holds for 5 closes, before any close back under the lid.
+  Otherwise it was a **failed poke**: the base carries on and its lid rises to the poke's close.
+  (One rule for young and old bases; it explains 629 of 661 bases read from BananaPatterns' tables exactly.)
 * Bases nest. At any moment the open bases form a stack of falling pivots: the bottom one
   started at the all-time high (level 1, "blue sky"), the ones above it are inner bases
   (level 2, 3, ...). A close that clears several pivots breaks out of all of them at once.
@@ -205,6 +206,9 @@ class Engine:
         # an inner base's breakout is dropped from the lists once its outer base breaks down without breaking out
         self.orphan = bool(bcfg.get("drop_if_outer_base_dies", False))
         self.orphan_gain = 1 + float(bcfg.get("drop_if_gain_under_pct", 10 ** 6)) / 100   # ...if no close got this far over its pivot
+        # one rule for every close over a lid, young base or old (see is_breakout in walk)
+        self.one_rule = bool(bcfg.get("one_breakout_rule", False))
+        self.one_hold = int(bcfg.get("breakout_holds_sessions", 5))
         self.skip_mode = str(bcfg.get("confirm_skip_mode", "pct"))   # pct | line | either | both
         self.first_n = int(bcfg.get("young_high_first_days", 2))
         self.skip_line = str(bcfg.get("confirm_skip_line", self.yh_mode))   # which line (see young_high_line)
@@ -469,6 +473,24 @@ class Engine:
                           and t - st_s[k] >= self.poke_age
                           and not (yend and t - st_s[k] < ya)
                           and (not strong(k) or (self.skip_old_only and t - st_s[k] < ya))]
+                if self.one_rule:
+                    def is_breakout(k):
+                        """a close over the lid breaks out when it is also above the highest price of the base, or when
+                        that high is closed above, or the lid holds for `one_hold` closes, before a close back under
+                        the lid. Otherwise it is a poke: the lid rises to it and the base goes on."""
+                        if t - st_s[k] < self.yh_age:
+                            return True                      # no pullback yet: the peak just moves up a day
+                        top = self.rq_high.q(max(st_s[k], 0), t - 1)
+                        if ct > top:
+                            return True
+                        for x in c[t + 1:t + 1 + self.one_hold]:
+                            if x < st_p[k]:
+                                return False
+                            if x > top:
+                                return True
+                        return True
+                    failed = [k for k in seg if not is_breakout(k)]
+                    crossed, raised = list(seg), []
                 pokes = set(failed)
                 if self.young_absorb:          # a base too young to break out just raises its lid
                     # (only once it has had a pullback day: a straight run of higher closes is no base)

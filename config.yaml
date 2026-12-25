@@ -81,11 +81,11 @@ indicators:
 # ---------------------------------------------------------------------------
 bases:
   min_weeks: 2.0               # a base counts from this age on (weeks = sessions ÷ 5): 10 sessions
-  confirm_breakout: true       # a breakout needs the next close at/above the pivot too; else a failed poke raises the lid
-  confirm_sessions: 5          # ...for this many closes (a close back under the pivot within them = failed poke), the week a breakout counts as fresh
-  confirm_skip_mode: line      # ...unless it closed above the base's highest intraday high
-  confirm_skip_line: base      # (every day of the base counts here; for young bases poke days are left out)
-  confirm_skip_pct: 2.0        # (confirm_skip_mode: pct — the old rule: at least this % above the pivot)
+  # A close over a base's lid breaks out when it is also above the base's highest price, or when a later close is, or
+  # when the lid holds for this many closes, before a close back under the lid. If not, the lid rises to it and the base
+  # goes on. One rule for young and old bases (646 -> 654 of 736 reference bases exact, three of four sets better, none worse).
+  one_breakout_rule: true
+  breakout_holds_sessions: 5
   inner_needs_higher_low: true  # an inner base's lows must stay above the low its outer base made before it
   higher_low_tolerance_pct: 5  # (flat allowance; used only when higher_low_atr_mult is 0)
   higher_low_atr_mult: 0.9     # ...the shakeout allowance is 0.9 x the stock's 14-day average daily range %...
@@ -99,29 +99,15 @@ bases:
   range_basis: tr_abs          # tightening = average true range (in rupees) 2nd half / 1st half
   half_split_ceil: true        # the middle day of an odd-length base goes in the 1st half
   updown_skip_first_day: true  # up/down volume skips the base's first day (its move from the pivot close)
-  confirm_skip_old_only: true  # ...and only for a base old enough to break out (a young base just raises its lid)
   young_base_absorbs: false    # a close above the lid of a base too young to break out raises the lid instead
-  # A base too young to break out (under min_weeks): a close above its lid that stays under the
-  # highest intraday high since the base began (days that closed above the lid left out) only raises the lid (same start); a close above
-  # that high ends it and a new base starts there. Needs a base at least 2 sessions old.
+  # (a base this young just starts again a day later when the next close is higher: no pullback yet)
   young_base_high_line: true
-  young_high_line: nonpoke     # highest high in the base, leaving out days that closed above the lid
   young_high_min_sessions: 2
-  young_hold_sessions: 5       # ...and so does a close over the lid that the next 5 closes hold (at / above the old lid), even under that
-                               # high (610 -> 620 of 736 bases start on the same day, 8 fewer only we list, none lost)
-  young_hold_unproven: true    # ...counted from the first close that holds, as for a breakout; taken back if one falls under it
   young_sessions: 10           # "young" lasts until the 10th session (2 weeks): from then on a close over the lid ends the
                                # base, listed or not (22 of 122 bases only we listed are gone, 1 of 653 shared ones lost)
-  outer_breakout_ends_young: true   # when the base around it breaks out, a young base inside it ends too
   poke_spawns_base: all        # a close that raises a lid also starts a base of its own (same pivot: the older one counts)
   tie_moves_start: true        # a close equal to the top lid moves that base's start to the later day
   tie_is_poke: true            # ...and, like a poke, its high does not count in a young base's line
-  followthrough_sessions: 5    # an old base's breakout that holds must also close higher within 5 sessions...
-  followthrough_pct: 0.5       # ...by this %, else it only raises the lid (0 to 0.65 all score the same; 0.75 loses one base and two start days)
-  confirm_next_higher: true    # ...unless the next close is higher still and above the base's highest intraday high: then it is confirmed at once
-  confirm_next_higher_mode: line   # (all = any higher next close; inner = innermost base only) — line: 610 -> 625 same-day starts
-  confirm_clears_high_sessions: 10 # ...or a close above that high comes within 10 sessions, before any close back under the lid (all 13
-                               # such closes in the reference tables are their breakouts, none a poke: 652 -> 662 bases found, 10 fewer only we list)
   # A poke whose base then breaks down (closes under the outer base's low before any higher close) was its breakout: it
   # shows as played out. Only for bases that had stayed above that low, nested at most 3 deep (662 -> 674 bases found, 4 more only we list)
   poke_stands_if_base_dies: true

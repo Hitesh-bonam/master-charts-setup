@@ -1,6 +1,11 @@
 [
  {
   "d": "2026-12-25",
+  "t": "A clearer breakout rule",
+  "s": "One rule now decides every breakout. A close above the pivot counts if it is also above the base's highest price, if a later close gets there, or if the pivot holds for 5 closes, before any close falls back under it. Some bases start on a different day because of this."
+ },
+ {
+  "d": "2026-12-25",
   "t": "A truer RS rating",
   "s": "RS now ranks only real companies with a full year of prices. 336 exchange-traded funds and very new listings had been counted in it, which moved every rating by a few points. The VCP and Blue sky screens now use RS 70 and up."
  },

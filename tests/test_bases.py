@@ -164,13 +164,13 @@ def test_young_base_ends_when_a_close_over_its_lid_holds():
         closes = up + [98, 97, 99, 102] + after                              # 102: over the 100 lid, under the 104 high
         highs = [x + 0.5 for x in closes]
         highs[59] = 104.0
-        cfg = {**CFG, "bases": {**CFG["bases"], "young_hold_sessions": hold}}
+        cfg = {**CFG, "bases": {**CFG["bases"], "breakout_holds_sessions": hold}}
         w = Engine({**make_arr(closes), "h": np.array(highs)}, cfg).walk()
         return [s for s, p in w.stack if abs(p - 102) < 1e-9]
     assert starts([101, 100.5, 101, 100.2, 100.1, 99]) == [63], "held five closes: a new base starts that day"
     assert starts([101, 100.5, 101, 100.2, 99.9, 99]) == [59], "the fifth close fell back: the same base, a higher lid"
     assert starts([101, 100.5]) == [63] and starts([101, 99.5]) == [59], "too new to be proven: as things stand today"
-    assert starts([101, 100.5, 101, 100.2, 100.1, 99], hold=0) == [59], "rule off"
+    assert starts([101, 100.5, 101, 100.2, 100.1, 99], hold=6) == [59], "a sixth close would have fallen back"
 
 
 def test_strong_close_over_base_high_breaks_out_at_once():
@@ -241,12 +241,9 @@ def test_outer_breakout_ends_the_young_base_inside_it():
     closes = up + [96, 93, 91, 92, 93, 92, 93, 94, 95, 96, 97, 99.0, 98.0, 98.5, 98.0, 101.0, 100.5, 101.9, 101.5, 101.0, 101.2]
     highs = [x + 0.2 for x in closes]
     highs[71] = 103.0                                                       # the inner base's pivot day (99) ran to 103
-    def walk(on):                                                           # (young_hold_sessions would end it as well)
-        e = {**CFG, "bases": {**CFG["bases"], "outer_breakout_ends_young": on, "young_hold_sessions": 0}}
-        return Engine({**make_arr(closes), "h": np.array(highs)}, e).walk()
-    w, old = walk(True), walk(False)
-    assert 71 not in [s for s, p in w.stack], "it ended with the outer breakout"
-    assert 71 in [s for s, p in old.stack], "with the rule off it would live on"
+    w = Engine({**make_arr(closes), "h": np.array(highs)}, CFG).walk()
+    assert 59 in [x[0] for x in w.breakouts], "the outer base broke out"
+    assert 71 not in [s for s, p in w.stack], "and the young base inside it ended with it"
 
 
 def _bo(closes, highs=None, **rules):
@@ -264,10 +261,9 @@ def test_clearing_the_base_high_before_falling_under_the_lid_confirms_a_breakout
     base = [97, 95, 93, 92, 93, 94, 95, 96, 97, 98, 98.5, 99]
     closes = up + base + [101, 100.5, 103, 98, 97, 96, 95, 94, 93, 92]
     b = len(up) + len(base)
-    day = lambda n: [x[2] for x in _bo(closes, {len(up) + 2: 102}, confirm_clears_high_sessions=n)[0].breakouts if x[0] == len(up) - 1]
-    assert day(0) != [b] and day(10) == [b]
+    assert [x[2] for x in _bo(closes, {len(up) + 2: 102})[0].breakouts if x[0] == len(up) - 1] == [b]
     back = up + base + [101, 99.5, 103, 98, 97, 96, 95, 94, 93, 92]           # back under the lid first: only a poke
-    assert b not in [x[2] for x in _bo(back, {len(up) + 2: 102}, confirm_clears_high_sessions=10)[0].breakouts]
+    assert b not in [x[2] for x in _bo(back, {len(up) + 2: 102})[0].breakouts]
 
 
 def test_a_poke_stands_as_the_breakout_when_the_base_then_breaks_down():
@@ -314,3 +310,13 @@ def test_a_base_is_forming_once_it_is_two_weeks_old(days, listed):
     arr = make_arr(list(np.linspace(40, 100, 200)) + [96 + (i % 2) for i in range(days)])
     res = analyze(arr, CFG, stock_at_factory(arr))
     assert any(abs(f["m"]["pivot"] - 100) < 1e-9 for f in res["forming"]) is listed
+
+
+def test_poke_days_count_in_a_young_bases_highest_price():
+    """Subex, Dec 2026: lid 21.14 (high 22.00), a poke to 21.18 whose day ran to 22.20, then a close at 22.01. That is over
+    the first high but under the poke's: only another poke. The base keeps its start, as on BananaPatterns."""
+    up = list(np.linspace(12, 21.14, 60))
+    closes = up + [20.52, 20.30, 20.02, 20.01, 21.18, 20.17, 19.65, 22.01, 21.65, 21.14, 21.0, 20.73, 19.55, 19.19]
+    highs = {59: 22.00, 64: 22.20, 67: 22.39}
+    w, _ = _bo(closes, highs)
+    assert (59, 22.01) in [(s, round(p, 2)) for s, p in w.stack]
