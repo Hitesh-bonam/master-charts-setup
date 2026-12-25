@@ -2181,14 +2181,14 @@
         <div><span class="lbl">${mood[0]}</span><b class="${mood[1]}">${n2(upP, 0)}%</b><span class="muted tiny">of stocks up</span></div>
         <div><span class="lbl">Industries up</span><b>${indUp}</b><span class="muted tiny">of ${inds.length}</span></div>
         <div><a href="#breakouts" class="lbl">Breakouts</a><b>${bo1.length}</b><span class="muted tiny">on ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} · ${tfToday("W").length} weekly · ${tfToday("M").length} monthly</span></div>
-        <div><a href="#filings" class="lbl">Filings that matter</a><b id="h-fn">—</b><span class="muted tiny" id="h-fs">company announcements</span></div>
+        <div><a href="#filings" class="lbl">Filings that matter</a><b id="h-fn">—</b><span class="muted tiny">after ${new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" })} close</span></div>
       </section>
 
       <div class="h-head"><h2>Indices <span class="muted tiny" style="font-weight:400">${liveOn() ? `prices at ${esc(S.live.t.slice(11))} IST, delayed · RS, 1W and 1M` : "as of"} ${liveOn() ? "to" : ""} the ${esc(new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} close</span></h2><div class="seg" id="h-ir">${[[21, "1 month"], [63, "3 months"], [126, "6 months"], [252, "1 year"]].map(([v, t]) => `<button data-v="${v}" class="${v === range ? "on" : ""}">${t}</button>`).join("")}</div></div>
       <div class="h-idx">${HOME_IDX.map(([tk, nm]) => { const x = idxRows[tk], lq = liveQ(tk), px = lq ? lq[3] : x && x.c, chg = lq ? lq[5] : x && x.r1d; return `<div class="card h-ic" data-tk="${esc(tk)}">
           <div class="row" style="justify-content:space-between"><b>${esc(nm)}</b><span class="muted tiny">${liveOn() && !lq ? esc(dShortY(asof)) + " close · " : ""}${tk === "^BSESN" ? "BSE" : "NSE"}</span></div>
           <div class="row" style="justify-content:space-between;align-items:baseline"><span class="h-px">${px ? fmt2(px) : "—"}</span><span class="${cls(chg)}">${px ? pct(chg, 2) : ""}</span></div>
-          <div class="muted tiny h-ohlc">&nbsp;</div>
+          <div class="muted tiny h-ohlc wait">${px ? ["O", "H", "L", "C"].map((k) => k + " " + fmt2(px)).join(" · ") : "&nbsp;"}</div>
           <canvas></canvas>
           <div class="muted tiny">${x && x.rs !== null && tk !== "^INDIAVIX" ? "RS " + x.rs + " · " : ""}${x ? "1W " + pct(x.r1w) + " · 1M " + pct(x.r1m) : "not in today's data"}</div></div>`; }).join("")}</div>
 
@@ -2239,6 +2239,7 @@
       try {
         const d = await chartOf(idxFile(tk));
         const k = d.c.length - 1;
+        $(".h-ohlc", el).classList.remove("wait");      // until now: an unseen line of the same length, so nothing below moves
         $(".h-ohlc", el).textContent = `O ${fmt2(d.o[k])} · H ${fmt2(d.h[k])} · L ${fmt2(d.l[k])} · C ${fmt2(d.c[k])}`;
         BChart.draw($("canvas", el), d, { bars: Math.min(range, d.c.length), compact: true, lines: [], showBases: false });
       } catch (e) { $("canvas", el).replaceWith(Object.assign(document.createElement("div"), { className: "muted tiny", textContent: "chart builds with the next run" })); }
@@ -2363,7 +2364,6 @@
     const pool = ann.filter((x) => x.kind !== "bm" && (incl || x.matter) && (!onlyWl || wl().includes(x.sym)));
     const since = pool.filter((x) => x.t >= lastClose);
     $("#h-fn").textContent = since.length;
-    $("#h-fs").textContent = `after ${new Date(asof + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" })} close`;
     $("#h-fn2").textContent = pool.length;
     $("#h-rf").textContent = `Results filed ${ann.filter((x) => x.kind === "res" && x.t >= lastClose).length}`;
     $("#h-rd").textContent = `Results due today ${ann.filter((x) => x.kind === "bm" && x.meet === today).length}`;

@@ -1,6 +1,11 @@
 [
  {
   "d": "2026-12-25",
+  "t": "Going back lands on the same card",
+  "s": "On a phone with a slow connection, the home page could shift down a little after you opened a stock and went back. It now stays where you left it."
+ },
+ {
+  "d": "2026-12-25",
   "t": "A clearer breakout rule",
   "s": "One rule now decides every breakout. A close above the pivot counts if it is also above the base's highest price, if a later close gets there, or if the pivot holds for 5 closes, before any close falls back under it. Some bases start on a different day because of this."
  },

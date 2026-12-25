@@ -244,6 +244,8 @@ table.t td { padding: 8px; }
 .h-idx { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .h-ic { padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
 .h-ic canvas { width: 100%; height: 120px; }
+.h-ohlc { font-variant-numeric: tabular-nums; }
+.h-ohlc.wait { visibility: hidden; }
 .h-px { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
 .h-br { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
 .h-bc { padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
