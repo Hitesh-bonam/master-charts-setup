@@ -1,6 +1,11 @@
 [
  {
   "d": "2026-12-26",
+  "t": "Older prices corrected after spin-offs and double bonuses",
+  "s": "Siemens' prices from before the Siemens Energy spin-off, and stocks that had a split and a bonus on the same day, such as Algoquant Fintech, are now scaled correctly. Both are back on the Blue sky screen."
+ },
+ {
+  "d": "2026-12-26",
   "t": "Pages no longer get stuck while loading",
   "s": "If a page's data gets no answer, the site now asks again by itself after a few seconds. Before, a tap could seem to do nothing until you reloaded."
  },

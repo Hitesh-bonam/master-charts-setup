@@ -194,3 +194,16 @@ def test_history_is_carried_over_when_a_bse_stock_lists_on_nse(monkeypatch, tmp_
     assert bse.carry_over(eq) == []                                    # once only
     nse = bars(days[50:], "TAN")[["date", "symbol", "open", "high", "low", "close", "volume"]]
     assert len(bse.pre_nse_bars(c, nse)) == 50                         # the join now sees the years before NSE
+
+
+def test_split_and_bonus_on_one_day_when_only_one_is_listed():
+    d = pd.date_range("2025-08-11", periods=5, freq="D")
+    f = lambda c, sp, dates=d: bse._adj_factors(dates, np.array(c, float), np.array(c, float), sp)
+    algo = [1390.0, 1399, 1376.9, 83.8, 83.1]                                        # 1:2 split + 8:1 bonus = 1:18
+    assert np.allclose(f(algo, [["2025-08-14", 9.0]]), [1 / 18] * 3 + [1, 1])
+    assert np.allclose(f(algo, [["2025-08-14", 9.0], ["2025-08-14", 2.0]]), [1 / 18] * 3 + [1, 1])     # both listed: not twice
+    assert np.allclose(f([1000, 1010, 1000, 104, 105], [["2025-08-14", 2.0]]), [1 / 10] * 3 + [1, 1])
+    assert np.allclose(f([100, 101, 100, 52, 53], [["2025-08-14", 2.0]]), [1 / 2] * 3 + [1, 1])        # a plain split
+    assert np.allclose(f([100, 101, 100, 33, 34], [["2025-08-14", 2.0]]), [1 / 2] * 3 + [1, 1])        # 0.66 left: no plain ratio
+    late = pd.DatetimeIndex(["2025-06-01", "2025-06-02", "2025-06-03", "2025-08-14", "2025-08-15"])
+    assert np.allclose(f(algo, [["2025-08-14", 9.0]], late), [1 / 9] * 3 + [1, 1])                    # after a long suspension

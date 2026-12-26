@@ -594,6 +594,9 @@ def yahoo_splits(tickers: dict, max_age_days: int = 30) -> dict:
     return {s_: cache[s_]["splits"] for s_ in tickers if s_ in cache}
 
 
+SAME_DAY = (1, 2, 3, 4, 5, 10, 20)       # 1 = nothing left over
+
+
 def _adj_factors(dates: np.ndarray, close: np.ndarray, prev: np.ndarray, splits, upto=None) -> np.ndarray:
     """Multiplier per bar so the series is split-adjusted: Yahoo's split list when known (only splits up to
     `upto`), else BSE's own previous close where it jumps more than 20%."""
@@ -607,6 +610,17 @@ def _adj_factors(dates: np.ndarray, close: np.ndarray, prev: np.ndarray, splits,
             if r < 0.05:             # Yahoo books a capital cut in a rescue plan as a 1:335 merger of shares (Sejal Glass);
                 continue             # the quoted price never moved that way
             adj[dates < d] /= r
+        # A split and a bonus on one day: Yahoo often lists only one of them (Algoquant, 18 Aug 2025: 9 of the real 18).
+        # What is left after all listed ones is a fall no price band allows, on a plain ratio give or take one day's move.
+        for d in sorted({pd.Timestamp(d) for d, r in splits if r > 1}):
+            t = int(dates.searchsorted(d))
+            if (upto is not None and d > pd.Timestamp(upto)) or not 0 < t < len(dates) \
+                    or (dates[t] - dates[t - 1]).days > 10 or not (close[t - 1] > 0 and close[t] > 0):
+                continue
+            left = close[t] * adj[t] / (close[t - 1] * adj[t - 1])
+            n = min(SAME_DAY, key=lambda q: abs(np.log(left * q)))
+            if abs(left * n - 1) <= 0.12:
+                adj[:t] /= n
         return adj
     step = np.ones(len(dates))
     rr = prev[1:] / close[:-1]

@@ -66,7 +66,7 @@ def rules_id(cfg: dict) -> str:
     for p in (Path(bases.__file__), Path(stages.__file__), data.SCALE_FIXES):
         if p.exists():
             h.update(p.read_bytes().replace(b"\r\n", b"\n"))
-    for f in (data.true_scale, data.official_special_sessions, bse.nse_holes, bse.fill_holes,
+    for f in (data.true_scale, data.official_special_sessions, bse.nse_holes, bse.fill_holes, bse._adj_factors,
               data.ath_on_daily_scale, data.monthly_high, scan.StockMeasures.at):      # the price repairs move stocks between lists too
         h.update(inspect.getsource(f).encode())
     return h.hexdigest()[:16]
