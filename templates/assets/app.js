@@ -366,8 +366,31 @@
   }
 
   const nextWeekday = (day) => { const x = new Date(day + "T00:00:00Z"); do x.setUTCDate(x.getUTCDate() + 1); while (x.getUTCDay() % 6 === 0); return x.toISOString().slice(0, 10); };
-  async function chartOf(sym) {
-    if (S.charts[sym]) return S.charts[sym];
+  // one download per chart, however many places ask for it at the same moment
+  const chartBusy = {};
+  function chartOf(sym) {
+    if (S.charts[sym]) return Promise.resolve(S.charts[sym]);
+    return chartBusy[sym] || (chartBusy[sym] = loadChart(sym).finally(() => { delete chartBusy[sym]; }));
+  }
+  // The charts of cards: only a few downloads at a time, and none for a card on a page already left. Without this, Home's own
+  // data waited behind dozens of charts of the page before it, and on a slow connection each waiting chart asked again and again.
+  // (HTTP/1.1 gives a site six connections, so two stay free; HTTP/2 shares one, so more can run together.)
+  const cardQ = [];
+  let cardsOn = 0;
+  const cardSlots = () => { const n = performance.getEntriesByType("navigation")[0]; return n && /^h[23]/.test(n.nextHopProtocol) ? 12 : 4; };
+  function cardChart(sym, el) {
+    if (S.charts[sym]) return Promise.resolve(S.charts[sym]);
+    return new Promise((ok, no) => { cardQ.push({ sym, el, ok, no }); nextCard(); });
+  }
+  function nextCard() {
+    while (cardQ.length && cardsOn < cardSlots()) {
+      const j = cardQ.shift();
+      if (!j.el.isConnected) continue;
+      cardsOn++;
+      chartOf(j.sym).then(j.ok, j.no).finally(() => { cardsOn--; nextCard(); });
+    }
+  }
+  async function loadChart(sym) {
     const isIdx = sym.startsWith("IDX_") || sym.endsWith("_NS");
     const d = await getJSON(`data/charts/${encodeURIComponent(sym)}.json`);
     if (!d.dates) {
@@ -754,7 +777,7 @@
         io.unobserve(cv);
         const sym = cv.dataset.chart;
         // a chart file can fail to load for a moment (slow network, site mid-update): retry once, then offer a retry link
-        const load = (tries) => chartOf(sym).then((d) => {
+        const load = (tries) => cardChart(sym, cv).then((d) => {
           const opts = { bars: S.chartBars || 190, compact: true, pivot: pivotOf(sym), lines: store.get("lines", ["sma50", "sma200"]), showCons: false };
           BChart.draw(cv, d, opts);
           cv._d = d; cv._o = opts;
@@ -2165,7 +2188,7 @@
     sio = new IntersectionObserver((ents) => ents.forEach((en) => {
       if (!en.isIntersecting) return;
       sio.unobserve(en.target);
-      chartOf(en.target.dataset.spark).then((d) => sparkDraw(en.target, d)).catch(() => {});
+      cardChart(en.target.dataset.spark, en.target).then((d) => sparkDraw(en.target, d)).catch(() => {});
     }), { rootMargin: "200px" });
     $$("canvas[data-spark]", root).forEach((c) => sio.observe(c));
   }

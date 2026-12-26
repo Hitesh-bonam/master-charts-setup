@@ -444,6 +444,57 @@ def official_special_sessions(df: pd.DataFrame, since: str = "2023-11-01") -> pd
     return df
 
 
+def fill_missing_days(df: pd.DataFrame, since: str = "2016-01-01", min_missing: int = 100, min_share: float = 0.05) -> pd.DataFrame:
+    """Sessions Yahoo has no bar of for many stocks at once (18 Mar 2025: 2,200 stocks, 15 Jan 2024: 700), from NSE's
+    own files. Without them the day shows as a flat bar with no volume. The cache is not touched.
+
+    A day counts when at least `min_missing` stocks (and `min_share` of those trading around it) have the sessions just
+    before and after it but not the day itself. A bar is added only when the stock's scale is the same on both sides:
+    ours ÷ NSE's close the day before, and the day after. A split on either day fails that, and the stock is left alone."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    st = df.loc[~df["symbol"].astype(str).str.startswith("^"), ["symbol", "date", "close"]]
+    per_day = st.groupby("date").size()
+    cal = pd.DatetimeIndex(sorted(per_day.index[per_day > 50]))
+    special = {pd.Timestamp(d) for d in _special_state()["dates"]}      # (have their own filler)
+    recent = [i for i in range(1, len(cal) - 1) if cal[i] >= pd.Timestamp(since) and cal[i] not in special]
+    closes = {d: g.set_index("symbol")["close"] for d, g in st[st["date"] >= pd.Timestamp(since) - pd.Timedelta(days=15)].groupby("date")}
+    todo = []
+    for i in recent:
+        a, d, z = cal[i - 1], cal[i], cal[i + 1]
+        if a not in closes:
+            continue
+        around = closes[a].index.intersection(closes[z].index)
+        gone = around.difference(closes[d].index)
+        if len(gone) >= max(min_missing, min_share * len(around)):
+            todo.append((a, d, z, gone))
+    if not todo:
+        return df
+    with ThreadPoolExecutor(4) as ex:
+        files = list(ex.map(bhavcopy_any, [x for _, d, z, _ in todo for x in (d, z)]))
+    num = lambda b, k: pd.to_numeric(b.drop_duplicates("symbol").set_index("symbol")[k], errors="coerce").astype("float64")
+    adds = []
+    for j, (a, d, z, gone) in enumerate(todo):
+        b, nx = files[2 * j], files[2 * j + 1]
+        if b is None or nx is None or not len(b) or not len(nx):
+            log.warning("missing session %s: the exchange's file was not read, the day stays empty for %d stocks", d.date(), len(gone))
+            continue
+        k0 = closes[a].reindex(gone) / num(b, "prev").reindex(gone)
+        k1 = closes[z].reindex(gone) / num(nx, "close").reindex(gone)
+        # the file's own chain has to join up too: NSE's previous close on the next day is this day's close
+        joins = (num(nx, "prev").reindex(gone) / num(b, "close").reindex(gone) - 1).abs() < 0.004
+        ok = ((k0 / k1 - 1).abs() < 0.006) & joins & (num(b, "volume").reindex(gone) > 0)
+        k = k1[ok].where((k1[ok] - 1).abs() >= 0.004, 1.0)
+        if not len(k):
+            continue
+        add = pd.DataFrame({"date": d, "symbol": k.index.astype(str), "volume": (num(b, "volume").reindex(k.index) / k).round().to_numpy()})
+        for c in ("open", "high", "low", "close"):
+            add[c] = (num(b, c).reindex(k.index) * k).round(4).to_numpy()
+        adds.append(add[["date", "open", "high", "low", "close", "volume", "symbol"]].dropna())
+        log.info("missing session %s: %d of %d stocks filled from NSE's file", d.date(), len(adds[-1]), len(gone))
+    return pd.concat([df, *adds], ignore_index=True) if adds else df
+
+
 def true_scale(df: pd.DataFrame, reset_gap: float = 0.21, max_gap_days: int = 30) -> tuple[pd.DataFrame, dict]:
     """(bars on one scale per stock, {symbol: [(day, factor)]}). The cache is not touched.
 

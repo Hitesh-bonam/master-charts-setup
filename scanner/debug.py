@@ -38,6 +38,7 @@ def load_panel(cfg: dict, symbols_needed: list[str] | None = None) -> Panel:
     ath = data_mod.ath_on_daily_scale(json.loads(ATH_FILE.read_text()) if ATH_FILE.exists() else {}, stocks)
     stocks, rescaled = data_mod.true_scale(stocks)
     stocks = data_mod.official_special_sessions(stocks)      # after true_scale: it needs both sides on one scale
+    stocks = data_mod.fill_missing_days(stocks)
     prices = data_mod.panels(stocks)
     meta = load_meta()
     shares = share_counts(meta)

@@ -361,3 +361,42 @@ def test_official_bonus_and_split_ratios(monkeypatch, tmp_path):
     c = {s: g["close"].to_numpy() for s, g in out.groupby("symbol")}
     assert np.allclose(c["RAW"][:5], 136.8) and np.allclose(c["DONE"], done["close"]) and np.allclose(c["SMALL"][:5], 75)
     assert ch["RAW"][0][1] == 0.5 and "DONE" not in ch
+
+
+def test_a_session_lost_for_many_stocks_is_filled_from_the_exchange(monkeypatch):
+    """18 Mar 2025: Yahoo has no bar for ~2,200 stocks. Only a stock on one scale on both sides gets NSE's bar."""
+    days = pd.to_datetime(["2025-03-13", "2025-03-17", "2025-03-18", "2025-03-19", "2025-03-20"])
+    names = [f"S{i}" for i in range(200)]                      # S140 on have a bar that day
+    raw = {d: 100.0 + i for i, d in enumerate(days)}
+    rows = []
+    for s in names:
+        k = 0.5 if s == "S1" else 1.0                          # S1: a later 1:2 split, our prices are halved
+        for d in days:
+            if d == days[2] and int(s[1:]) < 140:
+                continue
+            k_ = 0.5 if s == "S2" and d < days[3] else k       # S2: split on the next session, ours halved before it
+            rows.append((d, *[raw[d] * k_] * 4, 1000.0 / k_, s))
+    df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume", "symbol"])
+
+    def official(d):
+        i = list(days).index(pd.Timestamp(d))
+        b = pd.DataFrame({"symbol": names, "open": raw[days[i]] - 1, "high": raw[days[i]] + 2, "low": raw[days[i]] - 2,
+                          "close": raw[days[i]], "volume": 500.0, "prev": raw[days[i - 1]]})
+        if i == 2:
+            b.loc[b["symbol"] == "S3", "volume"] = 0.0         # S3 did not trade that day
+            b = b[b["symbol"] != "S4"]                         # S4 is not in the file
+        return b.assign(date=d)
+
+    monkeypatch.setattr(data, "bhavcopy_any", official)
+    monkeypatch.setattr(data, "_special_state", lambda: {"dates": []})
+    out = data.fill_missing_days(df)
+    got = out[out["date"] == days[2]].set_index("symbol")
+    assert got.loc["S0", ["open", "high", "low", "close", "volume"]].tolist() == [101.0, 104.0, 100.0, 102.0, 500.0]
+    assert got.loc["S1", ["close", "volume"]].tolist() == [51.0, 1000.0]
+    assert got.loc["S150", "close"] == 102.0 and got.index.is_unique
+    assert not {"S2", "S3", "S4"} & set(got.index)
+    assert len(out) == len(df) + 137                             # 140 without a bar, three of them left alone
+    few = df[df["symbol"].isin(names[60:])]                    # a few untraded stocks are no lost session
+    assert len(data.fill_missing_days(few)) == len(few)
+    monkeypatch.setattr(data, "bhavcopy_any", lambda d: None)  # exchange unreachable: nothing changes
+    assert len(data.fill_missing_days(df)) == len(df)

@@ -371,6 +371,7 @@ def main(argv=None):
             actions.update(sorted(df.loc[df["symbol"] == "^NSEI", "date"].unique()))
         stocks, rescaled = data_mod.true_scale(stocks)
         stocks = data_mod.official_special_sessions(stocks)      # after true_scale: it needs both sides on one scale
+        stocks = data_mod.fill_missing_days(stocks)              # sessions Yahoo lost for many stocks (18 Mar 2025)
         ath = data_mod.scale_ath(ath, rescaled)
     prices = data_mod.panels(stocks)
     shares = uni_mod.share_counts(meta)

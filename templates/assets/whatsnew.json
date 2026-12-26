@@ -1,6 +1,16 @@
 [
  {
   "d": "2026-12-26",
+  "t": "Home opens quickly after a page full of charts",
+  "s": "On a slow connection, Home could wait 20 seconds or more behind the charts of the page you had just left. Charts now load a few at a time, and those on a page you have left are skipped."
+ },
+ {
+  "d": "2026-12-26",
+  "t": "Three missing trading days filled in",
+  "s": "About 2,150 stocks had no real prices for 18 March 2025, and some had none for 15 January or 15 March 2024. Those days now carry NSE's own prices and volume, so long bases measure correctly."
+ },
+ {
+  "d": "2026-12-26",
   "t": "Older prices corrected after spin-offs and double bonuses",
   "s": "Siemens' prices from before the Siemens Energy spin-off, and stocks that had a split and a bonus on the same day, such as Algoquant Fintech, are now scaled correctly. Both are back on the Blue sky screen."
  },
