@@ -241,29 +241,44 @@
 
   // ------------------------------------------------------------------ data
   // Now and then a request never gets an answer, or stops halfway, and the browser waits for it forever: the page stayed
-  // on the old one after a tap on Home. No answer in 8 s: ask again and use whichever comes first (a slow line loses nothing).
-  async function getJSON(url) {
-    const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-    const get = (cache) => fetch(url, { cache });
-    const first = get("no-cache");
-    let r = await Promise.race([first.catch(() => null), wait(8000)]);
-    if (r === undefined) r = await Promise.any([first, get("no-store")]).catch(() => null);
-    if (!r || r.status >= 500) { await wait(700); r = await get("no-store"); }      // a dropped connection: once more
-    if (!r.ok) throw new Error(url + " " + r.status);
-    const body = await readAll(r);
-    if (body) return body.json();
-    r = await get("no-store");                                                       // it stopped halfway: from the start
-    if (!r.ok) throw new Error(url + " " + r.status);
-    return r.json();
+  // on the old one after a tap on Home. So: no answer in 8 s, a failure or a stall asks again, up to five times, and the first
+  // whole answer wins. Every other try leaves the credentials out: browsers send those over a connection of their own, so a
+  // connection that died quietly can't swallow every try.
+  const TRIES = 5;
+  function getJSON(url) {
+    return new Promise((ok, no) => {
+      const ctls = [];
+      let n = 0, open = 0, coming = 0, over = false, tm = null;
+      const end = (f, v) => { if (over) return; over = true; clearTimeout(tm); ctls.forEach((c) => c.abort()); f(v); };
+      const again = (ms) => { clearTimeout(tm); if (!over && n < TRIES) tm = setTimeout(ask, ms); };
+      async function ask() {
+        const i = n++, ctl = new AbortController();
+        let got = false;
+        open++; ctls.push(ctl); again(8000);
+        const late = setTimeout(() => ctl.abort(), 45000);
+        try {
+          const r = await fetch(url, { cache: i ? "no-store" : "no-cache", credentials: i % 2 ? "omit" : "same-origin", signal: ctl.signal });
+          clearTimeout(late);
+          if (r.status >= 500) throw new Error(url + " " + r.status);
+          if (!r.ok) return end(no, new Error(url + " " + r.status));
+          got = true; coming++; clearTimeout(tm);                 // it answers: no more asking while the data keeps coming
+          end(ok, await (await readAll(r)).json());
+        } catch (e) {
+          clearTimeout(late); open--; if (got) coming--;
+          if (over || coming) return;
+          if (n < TRIES) again(700); else if (!open) end(no, e);
+        }
+      }
+      ask();
+    });
   }
-  // the whole answer, or null when nothing more arrives for 10 s
+  // the whole answer; an error when nothing more arrives for 10 s
   async function readAll(r) {
     const rd = r.body.getReader(), parts = [];
     for (;;) {
       let tm = null;
-      const x = await Promise.race([rd.read().catch(() => null), new Promise((ok) => { tm = setTimeout(() => ok(null), 10000); })]);
-      clearTimeout(tm);
-      if (!x) { rd.cancel().catch(() => {}); return null; }
+      const x = await Promise.race([rd.read(), new Promise((ok) => { tm = setTimeout(ok, 10000); })]).finally(() => clearTimeout(tm));
+      if (!x) { rd.cancel().catch(() => {}); throw new Error("stopped halfway"); }
       if (x.done) return new Response(new Blob(parts));
       parts.push(x.value);
     }
@@ -3009,7 +3024,8 @@
       if (await sync.pull()) { updateWlCount(); if (typeof updateAlertCount === "function") { updateAlertCount(); updatePaCount(); } setupProfiles(); refresh(); }
     });
     try { await loadMain(); } catch (e) {
-      app().innerHTML = `<div class="loading">No data yet. Run <code>python -m scanner.run</code> (or the GitHub Action) to build <code>docs/data/results.json</code>.</div>`;
+      app().innerHTML = `<div class="loading">The data didn't load. Check your connection, then try again.<br><br><button class="btn primary" id="ld-again">Try again</button></div>`;
+      $("#ld-again").onclick = () => location.reload();
       return;
     }
     updateAlertCount(); updatePaCount();
