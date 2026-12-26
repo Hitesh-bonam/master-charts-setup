@@ -1,5 +1,15 @@
 [
  {
+  "d": "2026-12-26",
+  "t": "Pages no longer get stuck while loading",
+  "s": "If a page's data gets no answer, the site now asks again by itself after a few seconds. Before, a tap could seem to do nothing until you reloaded."
+ },
+ {
+  "d": "2026-12-26",
+  "t": "Stocks that move from BSE to NSE keep their history",
+  "s": "When a BSE stock lists on NSE, its earlier prices now move with it, so it stays on the screens. Tanfac Industries, on NSE since 16 December, is back with its full chart and bases."
+ },
+ {
   "d": "2026-12-25",
   "t": "One Investing button, straight to the chart",
   "s": "Every stock, NSE, BSE and SME, now has a single Investing button that opens its chart on Investing.com. There is no search page in between any more."

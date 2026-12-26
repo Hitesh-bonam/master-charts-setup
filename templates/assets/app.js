@@ -240,12 +240,33 @@
   const label = (types, num, wk) => [types && types.length ? types.join("+") : null, num ? "B" + num : null, Math.round(wk) + "w"].filter(Boolean).join(" · ");
 
   // ------------------------------------------------------------------ data
+  // Now and then a request never gets an answer, or stops halfway, and the browser waits for it forever: the page stayed
+  // on the old one after a tap on Home. No answer in 8 s: ask again and use whichever comes first (a slow line loses nothing).
   async function getJSON(url) {
-    const get = () => fetch(url, { cache: "no-cache" });
-    let r = await get().catch(() => null);
-    if (!r || r.status >= 500) { await new Promise((ok) => setTimeout(ok, 700)); r = await get(); }      // a dropped connection: once more
+    const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const get = (cache) => fetch(url, { cache });
+    const first = get("no-cache");
+    let r = await Promise.race([first.catch(() => null), wait(8000)]);
+    if (r === undefined) r = await Promise.any([first, get("no-store")]).catch(() => null);
+    if (!r || r.status >= 500) { await wait(700); r = await get("no-store"); }      // a dropped connection: once more
+    if (!r.ok) throw new Error(url + " " + r.status);
+    const body = await readAll(r);
+    if (body) return body.json();
+    r = await get("no-store");                                                       // it stopped halfway: from the start
     if (!r.ok) throw new Error(url + " " + r.status);
     return r.json();
+  }
+  // the whole answer, or null when nothing more arrives for 10 s
+  async function readAll(r) {
+    const rd = r.body.getReader(), parts = [];
+    for (;;) {
+      let tm = null;
+      const x = await Promise.race([rd.read().catch(() => null), new Promise((ok) => { tm = setTimeout(() => ok(null), 10000); })]);
+      clearTimeout(tm);
+      if (!x) { rd.cancel().catch(() => {}); return null; }
+      if (x.done) return new Response(new Blob(parts));
+      parts.push(x.value);
+    }
   }
 
   function unpack(arr, fields) { const o = {}; fields.forEach((k, i) => (o[k] = arr[i])); return o; }

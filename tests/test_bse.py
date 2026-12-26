@@ -171,3 +171,26 @@ def test_relisting_far_under_a_paper_merger_is_not_a_crash():
     # an ordinary relisting after a long suspension keeps its real move
     f = bse._band_breaks(d, np.array([130.0, 130, 55, 52]), np.array([130.0, 130, 52, 53]))
     assert (f == 1).all()
+
+
+def test_history_is_carried_over_when_a_bse_stock_lists_on_nse(monkeypatch, tmp_path):
+    """TANFACIND listed on NSE on 16 Dec 2026 and lost ten years of prices: it left every screen."""
+    for name, f in (("BSE_FILE", "bse.parquet"), ("ONLY_FILE", "only.parquet"), ("ONLY_META", "only.json"), ("CODE_SYM_FILE", "cs.json")):
+        monkeypatch.setattr(bse, name, tmp_path / f)
+    days = pd.bdate_range("2026-01-01", periods=60)
+    bars = lambda d, sym, **k: pd.DataFrame({"date": d, "symbol": sym, "open": 10.0, "high": 11.0, "low": 9.0, "close": 10.0,
+                                             "prev": 10.0, "volume": 100.0, "value": 1.0, **k})
+    bars(days[50:], "TAN").to_parquet(tmp_path / "bse.parquet", index=False)
+    pd.concat([bars(days[:52], "TANOLD", code="5001", isin="INE1"), bars(days, "STAYS", code="5002", isin="INE2")]) \
+        .to_parquet(tmp_path / "only.parquet", index=False)
+    (tmp_path / "only.json").write_text('{"symbols": {"5001": "TANOLD", "5002": "STAYS"}, "names": {"5001": "Tan", "5002": "Stays"}, "watch": {}}')
+    (tmp_path / "cs.json").write_text('{"5001": "TAN", "5009": "OTHER"}')
+    eq = pd.DataFrame({"symbol": ["TAN", "OTHER"], "isin": ["INE1", "INE9"]})
+    assert bse.carry_over(eq) == ["TAN"]
+    c = pd.read_parquet(tmp_path / "bse.parquet")
+    assert len(c) == 60 and set(c["symbol"]) == {"TAN"} and not c.duplicated(["symbol", "date"]).any()
+    assert set(pd.read_parquet(tmp_path / "only.parquet")["symbol"]) == {"STAYS"}
+    assert bse.json.loads((tmp_path / "only.json").read_text())["symbols"] == {"5002": "STAYS"}
+    assert bse.carry_over(eq) == []                                    # once only
+    nse = bars(days[50:], "TAN")[["date", "symbol", "open", "high", "low", "close", "volume"]]
+    assert len(bse.pre_nse_bars(c, nse)) == 50                         # the join now sees the years before NSE

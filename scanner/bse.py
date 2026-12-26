@@ -195,6 +195,38 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
     return cache
 
 
+def carry_over(symbols: pd.DataFrame) -> list[str]:
+    """A BSE-only stock that has just listed on NSE: hand its BSE history to the cache that is joined to NSE.
+
+    Its bars were kept in the BSE-only file, and the daily update only adds BSE days from the listing on, so the
+    stock would start again as one a few days old and leave every screen (TANFACIND, on NSE since 16 Dec 2026).
+    Returns the NSE symbols that got their history back."""
+    if not (ONLY_META.exists() and ONLY_FILE.exists() and CODE_SYM_FILE.exists()):
+        return []
+    meta = json.loads(ONLY_META.read_text(encoding="utf-8"))
+    code2sym, on_nse = json.loads(CODE_SYM_FILE.read_text()), set(symbols["symbol"].astype(str))
+    moved = {c: code2sym[c] for c in meta.get("symbols", {}) if code2sym.get(c) in on_nse}
+    if not moved:
+        return []
+    only = pd.read_parquet(ONLY_FILE)
+    mine = only[only["code"].isin(set(moved))]
+    cols = ["date", "symbol", "open", "high", "low", "close", "prev", "volume", "value"]
+    old = mine.assign(symbol=mine["code"].map(moved))[cols]
+    cache = pd.read_parquet(BSE_FILE) if BSE_FILE.exists() else None
+    allr = pd.concat([x for x in (cache, old) if x is not None and len(x)], ignore_index=True)
+    allr["date"] = pd.to_datetime(allr["date"])
+    allr["symbol"] = allr["symbol"].astype("string")
+    allr = allr.drop_duplicates(["symbol", "date"], keep="first").sort_values(["symbol", "date"]).reset_index(drop=True)
+    allr.to_parquet(BSE_FILE, index=False, compression="zstd")            # saved there first, only then dropped here
+    only[~only["code"].isin(set(moved))].to_parquet(ONLY_FILE, index=False, compression="zstd")
+    for k in ("symbols", "names"):
+        meta[k] = {c: v for c, v in meta.get(k, {}).items() if c not in moved}
+    meta["backfill"] = [c for c in meta.get("backfill") or [] if c not in moved]
+    ONLY_META.write_text(json.dumps(meta), encoding="utf-8")
+    log.info("now on NSE, BSE history carried over: %s", ", ".join(sorted(moved.values())))
+    return sorted(moved.values())
+
+
 def value_panel(cache: pd.DataFrame | None, dates, symbols) -> pd.DataFrame | None:
     """BSE traded value (₹ cr) as a dates x symbols frame (0 where BSE didn't trade it)."""
     if cache is None or cache.empty:
