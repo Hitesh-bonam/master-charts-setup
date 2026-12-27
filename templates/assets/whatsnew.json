@@ -1,6 +1,11 @@
 [
  {
   "d": "2026-12-27",
+  "t": "Missing days filled for BSE stocks",
+  "s": "Stocks traded only on BSE had a flat bar with no volume on weekend sessions such as the Budget Sundays, and on 7 February, 15 July and 22 July 2022. Those days now carry BSE's own prices and volume."
+ },
+ {
+  "d": "2026-12-27",
   "t": "Every price since 2024 checked against NSE",
   "s": "Each night, every daily bar since January 2024 is now compared with NSE's own file. Closing prices for 2 May 2025 were slightly off for most stocks, some single days were missing, and about 20 stocks had older prices up to 16% off. These are now corrected."
  },

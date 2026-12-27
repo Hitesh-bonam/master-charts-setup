@@ -207,3 +207,51 @@ def test_split_and_bonus_on_one_day_when_only_one_is_listed():
     assert np.allclose(f([100, 101, 100, 33, 34], [["2025-08-14", 2.0]]), [1 / 2] * 3 + [1, 1])        # 0.66 left: no plain ratio
     late = pd.DatetimeIndex(["2025-06-01", "2025-06-02", "2025-06-03", "2025-08-14", "2025-08-15"])
     assert np.allclose(f(algo, [["2025-08-14", 9.0]], late), [1 / 9] * 3 + [1, 1])                    # after a long suspension
+
+
+def _bse_zip(text):
+    import io
+    import zipfile
+    f = io.BytesIO()
+    with zipfile.ZipFile(f, "w") as z:
+        z.writestr("EQ.CSV", text)
+    return f.getvalue()
+
+
+def test_a_damaged_isin_file_is_replaced_by_the_plain_one(monkeypatch):
+    head = "SC_CODE,SC_NAME,SC_GROUP,SC_TYPE,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,NO_TRADES,NO_OF_SHRS,NET_TURNOV,TDCLOINDI"
+    row = "500002,ABB LTD.    ,A ,Q,10,12,9,11,11,10,5,100,1100,"
+    asked = []
+
+    def get(url):
+        asked.append(url.rsplit("/", 1)[1])
+        broken = head + ",ISIN_CODE\r\n" + row + "INE1\r\n" + row + "INE1," + row + "\r\n"
+        return _bse_zip(broken if "ISINCODE" in url else head + "\r\n" + row + "\r\n")
+    monkeypatch.setattr(bse, "_get", get)
+    b = bse.bhavcopy("2022-02-07")
+    assert asked == ["EQ_ISINCODE_070222.zip", "EQ070222_CSV.ZIP"]
+    assert b[["code", "close", "volume"]].values.tolist() == [["500002", 11.0, 100.0]] and not b["isin"].str.startswith("IN").any()
+
+
+def test_sessions_missing_from_the_bse_only_stocks_are_filled(monkeypatch, tmp_path):
+    import json
+    for k, n in (("ONLY_FILE", "only.parquet"), ("ONLY_META", "only.json"), ("BSE_FILE", "bse.parquet"), ("CODES_FILE", "codes.json")):
+        monkeypatch.setattr(bse, k, tmp_path / n)
+    days = pd.to_datetime(["2026-01-29", "2026-01-30", "2026-02-01", "2026-02-02"])            # 1 Feb: a Sunday
+    bar = {"open": 10.0, "high": 10.0, "low": 10.0, "close": 10.0, "prev": 10.0, "volume": 5.0, "value": 0.1}
+    pd.DataFrame([{"date": d, "symbol": "NSESTK", **bar} for d in days]).to_parquet(tmp_path / "bse.parquet")
+    pd.DataFrame([{"date": d, "isin": "INE1", "code": "500111", "symbol": "KEPT", **bar} for d in days if d != days[2]]).to_parquet(tmp_path / "only.parquet")
+    (tmp_path / "only.json").write_text(json.dumps({"symbols": {"500111": "KEPT", "500444": "MOVED"}, "watch": {"500222": [0.1]}}))
+    (tmp_path / "codes.json").write_text(json.dumps({"500444": "INE4"}))
+    asked = []
+
+    def one(day):
+        asked.append(str(day)[:10])
+        return pd.DataFrame([{"date": day, "isin": i, "code": c, "name": "X", **bar, "close": 11.0}
+                             for i, c in (("INE1", "500111"), ("INE2", "500222"), ("", "500444"))])
+    monkeypatch.setattr(bse, "bhavcopy", one)
+    assert bse.fill_only_days({"INE4"}) == 1 and asked == ["2026-02-01"]
+    d = pd.read_parquet(tmp_path / "only.parquet")
+    assert d["symbol"].tolist() == ["KEPT"] * 4 and d["close"].tolist() == [10.0, 10.0, 11.0, 10.0]   # other stocks stay out
+    assert json.loads((tmp_path / "only.json").read_text())["watch"] == {"500222": [0.1]}
+    assert bse.fill_only_days({"INE4"}) == 0                                                    # nothing left to do

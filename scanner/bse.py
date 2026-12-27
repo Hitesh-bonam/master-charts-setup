@@ -38,6 +38,7 @@ HEAD = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.bseindia.com/", "Ac
 COLS = ["date", "isin", "code", "name", "open", "high", "low", "close", "prev", "volume", "value"]
 NEW_FROM = pd.Timestamp("2024-07-08")
 ISIN_FROM = pd.Timestamp("2017-01-01")
+REREAD = ("2022-02-07", "2022-07-15", "2022-07-22")      # BSE's file with ISINs is damaged: marked fetched without prices
 EQ_GROUPS = {"A", "B", "T", "X", "XT", "Z", "ZP", "M", "MT", "MS", "P", "R", "W", "IF", "IT", "XD"}
 
 
@@ -71,21 +72,26 @@ def _csv(content: bytes) -> pd.DataFrame:
 def bhavcopy(day) -> pd.DataFrame | None:
     """BSE equity prices for one day (COLS); empty when there's no file; None when unreachable."""
     day = pd.Timestamp(day).normalize()
+    plain = f"EQ{day:%d%m%y}_CSV.ZIP"
     if day >= NEW_FROM:
-        url = BASE + f"BhavCopy_BSE_CM_0_0_0_{day:%Y%m%d}_F_0000.CSV"
+        files = [f"BhavCopy_BSE_CM_0_0_0_{day:%Y%m%d}_F_0000.CSV"]
     elif day >= ISIN_FROM:
-        url = BASE + f"EQ_ISINCODE_{day:%d%m%y}.zip"
+        files = [f"EQ_ISINCODE_{day:%d%m%y}.zip", plain]      # the plain file (no ISINs) when the first is damaged (REREAD)
     else:
-        url = BASE + f"EQ{day:%d%m%y}_CSV.ZIP"
-    c = _get(url)
-    if c is None:
-        return None
-    if not c:
-        return pd.DataFrame(columns=COLS)
-    try:
-        raw = _csv(c)
-    except Exception as e:
-        log.info("BSE %s: unreadable (%s)", day.date(), e)
+        files = [plain]
+    raw = None
+    for name in files:
+        c = _get(BASE + name)
+        if c is None:
+            return None
+        if not c:
+            return pd.DataFrame(columns=COLS)
+        try:
+            raw = _csv(c)
+            break
+        except Exception as e:
+            log.info("BSE %s: %s unreadable (%s)", day.date(), name, str(e).strip())
+    if raw is None:
         return pd.DataFrame(columns=COLS)
     raw.columns = [str(x).strip() for x in raw.columns]
     num = lambda s: pd.to_numeric(s, errors="coerce").astype("float64")
@@ -132,6 +138,7 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
         if d.weekday() < 5 and k in done and k not in have:
             done.discard(k)
             log.info("BSE %s was marked fetched but has no prices — fetching it again", k)
+    done -= {k for k in REREAD if k not in have}
     days = [d for d in pd.date_range(start, end) if (d.weekday() < 5 or d >= end - pd.Timedelta(days=60)
             or d.strftime("%Y-%m-%d") in special) and d.strftime("%Y-%m-%d") not in done]
     if not days:
@@ -164,7 +171,7 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
             for c_, i_ in zip(b.loc[has, "code"], b.loc[has, "isin"]):
                 codes[c_] = i_
             b.loc[~has, "isin"] = b.loc[~has, "code"].map(codes)
-            if len(days) <= 60:
+            if len(days) <= 60 and d >= end - pd.Timedelta(days=60):      # (old days say nothing about today's turnover)
                 raw_days.append(b.copy())
             b["symbol"] = b["isin"].map(isin2sym)
             known = b["symbol"].notna()
@@ -402,7 +409,10 @@ def scan_only(nse_isins: set, nse_symbols: set, start: str, end=None, workers: i
     """One-time scan of every BSE file: keep the full history of BSE-only stocks that were ever liquid."""
     import tempfile
     end = pd.Timestamp(end or pd.Timestamp.today()).normalize()
-    days = [d for d in pd.date_range(start, end) if d.weekday() < 5 or d >= end - pd.Timedelta(days=60)]
+    from .data import _special_state
+    special = set(_special_state()["dates"])
+    days = [d for d in pd.date_range(start, end) if d.weekday() < 5 or d >= end - pd.Timedelta(days=60)
+            or d.strftime("%Y-%m-%d") in special]
     tmp = tempfile.mkdtemp(prefix="bse-only-")
     codes = json.loads(CODES_FILE.read_text()) if CODES_FILE.exists() else {}
     names: dict = {}
@@ -492,6 +502,35 @@ def update_only(days_frames: list, nse_isins: set, nse_symbols: set) -> None:
         allr.to_parquet(ONLY_FILE, index=False, compression="zstd")
     meta["watch"] = {k: v for k, v in watch.items() if v and max(v) > 0.05}
     ONLY_META.write_text(json.dumps(meta), encoding="utf-8")
+
+
+def fill_only_days(nse_isins: set, workers: int = 6) -> int:
+    """Sessions the main BSE cache has and the BSE-only stocks lack: weekend sessions the one-time scan skipped
+    (1 Feb 2025, 1 Feb 2026 ...) and days whose file could not be read then. Returns the number of days filled."""
+    if not (ONLY_META.exists() and ONLY_FILE.exists() and BSE_FILE.exists()):
+        return 0
+    have = set(pd.read_parquet(ONLY_FILE, columns=["date"])["date"].unique())
+    days = [pd.Timestamp(d) for d in sorted(set(pd.read_parquet(BSE_FILE, columns=["date"])["date"].unique()) - have)
+            if min(have) < d < max(have)]
+    if not days:
+        return 0
+    sym = json.loads(ONLY_META.read_text(encoding="utf-8"))["symbols"]
+    codes = json.loads(CODES_FILE.read_text()) if CODES_FILE.exists() else {}
+    with ThreadPoolExecutor(workers) as ex:
+        got = [b for b in ex.map(bhavcopy, days) if b is not None and len(b)]
+    rows = []
+    for b in got:
+        b = b[b["code"].isin(sym)].copy()
+        b["isin"] = b["isin"].where(b["isin"].str.startswith("IN"), b["code"].map(codes))
+        b = b[~b["isin"].isin(nse_isins)]
+        rows.append(b.assign(symbol=b["code"].map(sym)).drop(columns=["name"]))
+    rows = [r for r in rows if len(r)]
+    if rows:
+        allr = pd.concat([pd.read_parquet(ONLY_FILE), *rows], ignore_index=True)
+        allr = allr.drop_duplicates(["symbol", "date"], keep="first").sort_values(["symbol", "date"])
+        allr.to_parquet(ONLY_FILE, index=False, compression="zstd")
+    log.info("BSE-only stocks: %d missing sessions filled (%s)", len(rows), ", ".join(f"{r['date'].iloc[0]:%Y-%m-%d}" for r in rows[:12]))
+    return len(rows)
 
 
 def only_bars() -> tuple[pd.DataFrame, dict]:

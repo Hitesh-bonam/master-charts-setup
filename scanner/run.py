@@ -276,6 +276,7 @@ def main(argv=None):
             try:
                 bse_mod.update(eq, cfg["data"].get("bse_start", "2016-01-01"))
                 bse_mod.carry_over(eq)
+                bse_mod.fill_only_days(set(eq["isin"].dropna()))
                 if cfg["data"].get("nse_delisted", True) and not data_mod.DELISTED_FILE.exists():
                     log.info("first run: history of stocks no longer on NSE (one-time)")
                     data_mod.build_delisted(set(eq["symbol"].astype(str)), set(eq["isin"].dropna()),
