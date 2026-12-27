@@ -6,6 +6,7 @@ data/bse_codes.json
 data/bse_only.parquet
 data/bse_only.json
 data/bse_splits.json
+data/nse_days.parquet
 data/split_checks.json
 data/listing_gaps.json
 data/special_sessions.json

@@ -373,6 +373,9 @@ def main(argv=None):
         stocks = data_mod.official_special_sessions(stocks)      # after true_scale: it needs both sides on one scale
         stocks = data_mod.fill_missing_days(stocks)              # sessions Yahoo lost for many stocks (18 Mar 2025)
         ath = data_mod.scale_ath(ath, rescaled)
+        from . import exchange
+        stocks, rescaled = exchange.repair(stocks, eq["symbol"].astype(str), args.offline)      # every bar since 2024 against NSE's own
+        ath = data_mod.scale_ath(ath, rescaled)
     prices = data_mod.panels(stocks)
     shares = uni_mod.share_counts(meta)
     bse_val = bse_mod.value_panel(bse_cache, prices["close"].index, prices["close"].columns) if bse_cache is not None else None

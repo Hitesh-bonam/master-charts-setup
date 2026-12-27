@@ -3,7 +3,8 @@
 NSE's daily bundle (PRddmmyy.zip) holds a `bc` file: every corporate action with its ex-date and purpose, a few days
 ahead ("BONUS 1:1", "FVSPLT FRM RS 10 TO RE 1", "DEMERGER"). data/corp_actions.json keeps the bonuses and splits:
 
-    {"days": [files read], "f": {"SYMBOL|ex-date": factor for the prices before that day}}
+    {"days": [files read], "f": {"SYMBOL|ex-date": factor for the prices before that day},
+     "ex": ["SYMBOL|ex-date" of every action that can change the price scale, since 2024: also rights, demergers ...]}
 
 data.true_scale() uses the factor. Without it the stock's opening price has to stand in for the ratio, which is right
 for a demerger but wrong for a bonus: SHETHJI (1:1) opened 13% up on 14 Dec 2026 and its history was scaled by 0.566."""
@@ -29,6 +30,8 @@ SERIES = {"EQ", "BE", "BZ", "SM", "ST", "SZ"}
 NUM = r"(\d+(?:\.\d+)?)"
 BONUS = re.compile(r"\bBON(?:US)?(?: ISSUE)?\s*" + NUM + r"\s*:\s*" + NUM)
 SPLIT = re.compile(r"\bF\.?V\.?\s*S\w*\.?\s*(?:FRM|FROM)?\s*R[SE]\.?\s*" + NUM + r"\s*(?:/-)?\s*TO\s*(?:R[SE]\.?)?\s*" + NUM)
+
+RESCALES = re.compile(r"BON|SPL?T|F\.?V|R(?:I?G|H)H?TS?|RIGTH|DEMER|SCHEME|ARRANG|AMALG|MERG|CAP(?:ITAL)? RED|CONSO|CNSLD|SPIN")
 
 
 def parts(purpose: str) -> dict[str, float]:
@@ -60,12 +63,26 @@ def parse(text: str) -> dict[str, float]:
     return {k: round(math.prod(p.values()), 8) for k, p in got.items()}
 
 
+def ex_dates(text: str) -> set[str]:
+    """"SYMBOL|ex-date" of the notices that can move a stock's price scale (exchange.py). Files up to early 2026 write
+    the day as 26/11/2024."""
+    got = set()
+    for line in text.splitlines()[1:]:
+        q = [x.strip() for x in line.split(",")]
+        if len(q) >= 10 and q[0] in SERIES and RESCALES.search(",".join(q[9:]).upper()):
+            m = re.fullmatch(r"(\d\d)/(\d\d)/(\d{4})", q[6])
+            day = f"{m[3]}-{m[2]}-{m[1]}" if m else q[6]
+            if re.fullmatch(r"\d{4}-\d\d-\d\d", day):
+                got.add(f"{q[1]}|{day}")
+    return got
+
+
 def load() -> dict:
     try:
         st = json.loads(FILE.read_text(encoding="utf-8"))
-        return {"days": list(st["days"]), "f": dict(st["f"])}
+        return {"days": list(st["days"]), "f": dict(st["f"]), "ex": set(st.get("ex", []))}
     except (OSError, ValueError, KeyError):
-        return {"days": [], "f": {}}
+        return {"days": [], "f": {}, "ex": set()}
 
 
 def _get(day: str) -> str | None:
@@ -95,7 +112,8 @@ def update(sessions: list, back: int = 5) -> int:
         for k, f in parse(text).items():
             new += k not in st["f"]
             st["f"][k] = f
+        st["ex"] |= ex_dates(text)
     st["days"] = sorted(set(st["days"]))[-30:]
-    FILE.write_text(json.dumps({"days": st["days"], "f": dict(sorted(st["f"].items()))}, indent=0), encoding="utf-8")
+    FILE.write_text(json.dumps({"days": st["days"], "f": dict(sorted(st["f"].items())), "ex": sorted(st["ex"])}, indent=0), encoding="utf-8")
     log.info("corporate actions: %d files read, %d new bonuses / splits, %d known", sum(t is not None for _, t in got), new, len(st["f"]))
     return new

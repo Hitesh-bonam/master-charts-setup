@@ -39,9 +39,12 @@ def load_panel(cfg: dict, symbols_needed: list[str] | None = None) -> Panel:
     stocks, rescaled = data_mod.true_scale(stocks)
     stocks = data_mod.official_special_sessions(stocks)      # after true_scale: it needs both sides on one scale
     stocks = data_mod.fill_missing_days(stocks)
-    prices = data_mod.panels(stocks)
     meta = load_meta()
     shares = share_counts(meta)
+    ath = data_mod.scale_ath(ath, rescaled)
+    from . import exchange
+    stocks, rescaled = exchange.repair(stocks, pd.read_csv(ATH_FILE.with_name("symbols.csv"))["symbol"].astype(str), offline=True)
+    prices = data_mod.panels(stocks)
     ath = data_mod.scale_ath(ath, rescaled)
     bv = bse_mod.value_panel(cache, prices["close"].index, prices["close"].columns)
     return Panel(prices, cfg, shares=shares, ath_before=ath, bse_value=bv, nse_first=nse_first)

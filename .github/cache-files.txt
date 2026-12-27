@@ -11,3 +11,4 @@ data/listing_gaps.json
 data/special_sessions.json
 data/nse_delisted.parquet
 docs/data/backtest
+data/nse_days.parquet

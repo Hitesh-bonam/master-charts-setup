@@ -1,5 +1,10 @@
 [
  {
+  "d": "2026-12-27",
+  "t": "Every price since 2024 checked against NSE",
+  "s": "Each night, every daily bar since January 2024 is now compared with NSE's own file. Closing prices for 2 May 2025 were slightly off for most stocks, some single days were missing, and about 20 stocks had older prices up to 16% off. These are now corrected."
+ },
+ {
   "d": "2026-12-26",
   "t": "Home opens quickly after a page full of charts",
   "s": "On a slow connection, Home could wait 20 seconds or more behind the charts of the page you had just left. Charts now load a few at a time, and those on a page you have left are skipped."
