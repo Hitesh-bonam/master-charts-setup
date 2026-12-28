@@ -1,6 +1,6 @@
 name: Live prices
 
-# Delayed intraday prices for the website, every 30 minutes while NSE is open (09:15–15:30 IST).
+# Delayed intraday prices for the website, every 15 minutes while NSE is open (09:15–15:30 IST), started by the Market clock.
 # Writes live.json to the `live` branch (one commit, replaced each time), which the site reads.
 # It never touches main, the daily scan or the published site.
 on:

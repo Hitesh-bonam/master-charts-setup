@@ -1,6 +1,6 @@
 """Intraday prices for the website, delayed (Yahoo's free quotes run about 15–20 minutes behind NSE).
 
-Runs every 30 minutes on market days (see .github/workflows/live.yml). It reads the list of stocks
+Runs every 15 minutes on market days, started by scanner/clock.py (see .github/workflows/live.yml). It reads the list of stocks
 from the published site, asks Yahoo for today's bar so far, and writes one small file, live.json:
 
     {"t": "2026-12-18 11:47", "day": "2026-12-18", "open": true,

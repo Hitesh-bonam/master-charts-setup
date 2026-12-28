@@ -318,7 +318,7 @@
   }
 
   // ------------------------------------------------------------------ live (delayed) intraday prices
-  // A job runs every 30 minutes while NSE is open and writes live.json to the repository's `live` branch.
+  // A job runs every 15 minutes while NSE is open and writes live.json to the repository's `live` branch.
   // Its prices are used only while they are newer than the last end-of-day build (S.R.asof).
   function liveURL() {
     const h = location.hostname, seg = location.pathname.split("/").filter(Boolean)[0];
@@ -330,8 +330,8 @@
       const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 5000);
       const r = await fetch(liveURL(), { cache: "no-cache", signal: ctl.signal });
       clearTimeout(tm);
-      S.live = r.ok ? await r.json() : null;
-    } catch (e) { S.live = null; }
+      if (r.ok) S.live = await r.json();
+    } catch (e) { /* one failed download: keep the prices already here */ }
     showMarketStatus();
   }
   const liveOn = () => !!(S.live && S.live.day && S.live.day > S.R.asof);
@@ -360,7 +360,7 @@
     const open = marketIsOpen();
     let t = asofHTML();
     const st = `<span class="mk-dot ${open ? "on" : ""}"></span><b>Market ${open ? "open" : "closed"}</b>${!open && holidayToday() ? ` today for ${esc(holidayToday())}` : ""}`;
-    if (liveOn()) t = `${st} · prices at <b>${esc(t12(S.live.t.slice(11)))} IST</b> on ${esc(dFull(S.live.day))} <span class="muted">(delayed up to ~20 min; ${open ? "they update every 30 min as the market moves" : "the end-of-day build replaces them after the close"})</span> · bases and screens use the ${esc(dMin(S.R.asof))} close`;
+    if (liveOn()) t = `${st} · prices at <b>${esc(t12(S.live.t.slice(11)))} IST</b> on ${esc(dFull(S.live.day))} <span class="muted">(delayed up to ~20 min; ${open ? "prices and today's candle update every 15 min" : "the end-of-day build replaces them after the close"})</span> · bases and screens use the ${esc(dMin(S.R.asof))} close`;
     else t = `${st} · ${t}`;
     el.innerHTML = t;
   }
@@ -400,13 +400,34 @@
       for (let i = 1; i < d.dates.length; i++) if (!d.dates[i] && d.dates[i - 1]) d.dates[i] = nextWeekday(d.dates[i - 1]);   // new build not reachable yet
     }
     d.isIdx = isIdx;
-    const lq = liveQ(chartLiveKey(sym));
-    if (lq && d.dates[d.dates.length - 1] < S.live.day) {
-      d.dates.push(S.live.day); d.o.push(lq[0]); d.h.push(lq[1]); d.l.push(lq[2]); d.c.push(lq[3]); d.v.push(lq[4]);
-      d.live = S.live.t;
-    }
+    liveBar(sym, d);
     S.charts[sym] = d;
     return d;
+  }
+  // today's candle, from the delayed prices: added after the last end-of-day bar, or replaced when newer prices arrive
+  function liveBar(sym, d) {
+    const bars = [d.dates, d.o, d.h, d.l, d.c, d.v];
+    if (d.live) { bars.forEach((a) => a.pop()); delete d.live; }
+    Object.keys(d).forEach((k) => { if (k[0] === "_") delete d[k]; });      // weekly and monthly candles and the averages are worked out again
+    const lq = liveQ(chartLiveKey(sym));
+    if (!lq || d.dates[d.dates.length - 1] >= S.live.day) return;
+    [S.live.day, ...lq.slice(0, 5)].forEach((x, i) => bars[i].push(x));
+    d.live = S.live.t;
+  }
+  // new prices: every 3 minutes while the market is open (until the day's last prices are in), else every 10,
+  // and when the tab comes back. The charts already here get the new candle without being downloaded again.
+  let liveAt = 0, liveBusy = false;
+  async function newPrices(minGap) {
+    if (liveBusy || Date.now() - liveAt < minGap) return;
+    liveBusy = true;
+    try {
+      const before = S.live && S.live.t;
+      await loadLive();
+      if (!S.live || S.live.t === before) return;
+      for (const [s, d] of Object.entries(S.charts)) liveBar(s, d);
+      checkPriceAlerts();
+      refresh();
+    } finally { liveAt = Date.now(); liveBusy = false; }
   }
 
   // ------------------------------------------------------------------ screens
@@ -2589,7 +2610,7 @@
       <p class="muted tiny">A stock can sit in two stages at once: an older breakout that played out stays under Played out while a newer one is fresh or climbing. You can change the played-out rule on any screen page (pivot %, moving average, profit target, ATR trail).</p>
 
       <h2 class="lrn-sec">Under the hood</h2>
-      <p>Every trading day after the NSE close, a free GitHub Action takes the official NSE end-of-day file for every listed equity (new listings join the day they appear), plus BSE-only stocks, finds the bases each stock has built, decides which screens it fits and at what stage, and publishes this site. While the market is open, prices also refresh every 30 minutes (delayed up to about 20 minutes).</p>
+      <p>Every trading day after the NSE close, a free GitHub Action takes the official NSE end-of-day file for every listed equity (new listings join the day they appear), plus BSE-only stocks, finds the bases each stock has built, decides which screens it fits and at what stage, and publishes this site. While the market is open, prices and today's candle on every chart also update every 15 minutes (delayed up to about 20 minutes).</p>
       <h3>What is a base?</h3>
       <p>A base starts on a <b>peak close</b>: a close higher than every close after it. That close is the base's <b>pivot</b> (its lid). The base lasts until a close goes above the pivot: the <b>breakout</b>. Bases nest. A stock pulling back from an all-time high is in a level-1 base (blue sky: nobody above is waiting to sell). A smaller base that forms on its right side, with a higher low, is an inner base (level 2, 3 …) with its own lower pivot. If the base around it breaks down, a breakout from the inner base that had gained under 4% leaves the lists too.</p>
       <p>Bases are numbered <b>B1, B2 …</b> in the order they appear; counting the breakouts of the last 12 months, then the bases still open. A late-stage base (B5+) fails more often than an early one.</p>
@@ -2846,7 +2867,7 @@
     const nHit = l.filter((a) => a.hit).length;
     app().innerHTML = `<h1>Price alerts</h1>
       <p class="muted">Add a stock and a price. From the day you add it, every day's candle is checked: you're told the first time the price touches the level or closes beyond it.
-      During market hours the delayed live prices (updated every 30 minutes) are checked too; a "closes" alert waits for the day's close.
+      During market hours the delayed live prices (updated every 15 minutes) are checked too; a "closes" alert waits for the day's close.
       Alerts are saved for <b>${esc(profiles.current())}</b> ${sync.on ? "on your GitHub, the same on every device" : "in this browser"}. There is no set limit: thousands fit.</p>
       <div class="card pa-form">
         <label>Stock <input id="pa-s" list="pa-syms" value="${esc(pre)}" placeholder="e.g. ARMEE" autocomplete="off" spellcheck="false"></label>
@@ -3056,9 +3077,10 @@
     route();
     // then, without holding the page up: the profile from GitHub, and today's delayed prices
     pulled.then((changed) => { if (changed) { updateWlCount(); updateAlertCount(); updatePaCount(); setupProfiles(); refresh(); } checkPriceAlerts(); });
-    loadLive().then(() => { if (liveOn()) { S.charts = {}; refresh(); } checkPriceAlerts(); });
-    setInterval(async () => { const before = S.live && S.live.t; await loadLive(); if (S.live && S.live.t !== before) { S.charts = {}; checkPriceAlerts(); refresh(); } await checkNewBuild(); }, 10 * 60 * 1000);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkNewBuild(); });
+    loadLive().then(() => { liveAt = Date.now(); if (liveOn()) { for (const [s, d] of Object.entries(S.charts)) liveBar(s, d); refresh(); } checkPriceAlerts(); });
+    setInterval(() => newPrices((marketIsOpen() || (liveOn() && S.live.open) ? 3 : 10) * 60 * 1000 - 5000), 60 * 1000);
+    setInterval(() => checkNewBuild(), 10 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { newPrices(60 * 1000); checkNewBuild(); } });
   }
   // a page left open picks up the evening build by itself: every 10 minutes, and whenever the tab comes back
   let lastBuildCheck = 0;

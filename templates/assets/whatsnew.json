@@ -1,5 +1,10 @@
 [
  {
+  "d": "2026-12-28",
+  "t": "Today's candle follows the market sooner",
+  "s": "While the market is open, prices and today's candle on every chart (daily, weekly and monthly) update every 15 minutes, delayed up to about 20 minutes. An open page now looks for new prices every 3 minutes, and as soon as you come back to it."
+ },
+ {
   "d": "2026-12-27",
   "t": "Missing days filled for BSE stocks",
   "s": "Stocks traded only on BSE had a flat bar with no volume on weekend sessions such as the Budget Sundays, and on 7 February, 15 July and 22 July 2022. Those days now carry BSE's own prices and volume."
