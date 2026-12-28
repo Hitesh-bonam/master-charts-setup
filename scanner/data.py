@@ -26,6 +26,14 @@ log = logging.getLogger("scanner.data")
 FIELDS = ["open", "high", "low", "close", "volume"]
 
 
+def _no_rows() -> pd.DataFrame:
+    """An empty price table whose columns have their real types. A plain empty table has none, and joining one
+    to the prices turns every date into a plain object: that stopped the scan of 28 Dec 2026, the first evening
+    with no new stock and no split to download."""
+    return pd.DataFrame({"date": pd.Series(dtype="datetime64[us]"), "symbol": pd.Series(dtype="str"),
+                         **{f: pd.Series(dtype="float64") for f in FIELDS}})
+
+
 def yahoo(sym: str) -> str:
     """NSE symbol -> Yahoo ticker (indices are passed through)."""
     return sym if sym.startswith("^") or sym.endswith(".NS") else sym + ".NS"
@@ -47,7 +55,7 @@ def _setup_yf():
 def _frame_from_download(raw: pd.DataFrame, tickers: list[str]) -> pd.DataFrame:
     """yf.download(group_by='ticker') output -> long frame."""
     if raw is None or raw.empty:
-        return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+        return _no_rows()
     parts = []
     multi = isinstance(raw.columns, pd.MultiIndex)
     for tk in tickers:
@@ -73,7 +81,7 @@ def _frame_from_download(raw: pd.DataFrame, tickers: list[str]) -> pd.DataFrame:
         sub.index.name = "date"
         parts.append(sub.reset_index())
     if not parts:
-        return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+        return _no_rows()
     out = pd.concat(parts, ignore_index=True)
     for f in FIELDS:
         out[f] = pd.to_numeric(out[f], errors="coerce").astype("float64")
@@ -109,7 +117,7 @@ def download(symbols: list[str], cfg: dict, start: str | None = None, period: st
                 fr = _frame_from_download(raw, tks)
             except Exception as exc:  # yfinance raises on odd payloads
                 log.warning("%s batch %d/%d failed: %s", label, i // bs + 1, nb, exc)
-                fr = pd.DataFrame(columns=["date", "symbol", *FIELDS])
+                fr = _no_rows()
             if not fr.empty:
                 frames.append(fr)
                 got.update(fr["symbol"].unique())
@@ -121,7 +129,7 @@ def download(symbols: list[str], cfg: dict, start: str | None = None, period: st
         if todo and attempt < retries:
             log.info("%s: retrying %d symbols", label, len(todo))
             time.sleep(pause * 2)
-    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["date", "symbol", *FIELDS])
+    out = pd.concat(frames, ignore_index=True) if frames else _no_rows()
     out = out.drop_duplicates(["symbol", "date"], keep="last")
     return out, todo
 
@@ -146,7 +154,7 @@ def bhavcopy(day) -> pd.DataFrame | None:
         try:
             r = requests.get(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"}, timeout=30)
             if r.status_code == 404:
-                return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+                return _no_rows()
             r.raise_for_status()
             z = zipfile.ZipFile(io.BytesIO(r.content))
             raw = pd.read_csv(z.open(z.namelist()[0]))
@@ -651,11 +659,11 @@ def nse_index_closes(day) -> pd.DataFrame:
         r = requests.get(INDEX_URL.format(dmy=day.strftime("%d%m%Y")),
                          headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"}, timeout=30)
         if not r.ok:
-            return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+            return _no_rows()
         raw = pd.read_csv(io.StringIO(r.text))
     except Exception as e:
         log.info("NSE index closes %s: %s", day.date(), e)
-        return pd.DataFrame(columns=["date", "symbol", *FIELDS])
+        return _no_rows()
     by_name = {str(n).strip().lower(): row for n, row in raw.set_index("Index Name").iterrows()}
     rows = []
     for tk, name in INDICES.items():
@@ -952,7 +960,7 @@ def _recent_from_nse(cached: pd.DataFrame, old: list[str], cfg: dict):
             log.info("NSE traded on %s (a weekend special session)", d.date())
             note_special_session(d)
     if not frames:
-        return pd.DataFrame(columns=["date", "symbol", *FIELDS]), [], days[0]
+        return _no_rows(), [], days[0]
     not_nse = [tk for tk in YAHOO_ONLY_INDICES if tk in want]
     if not_nse:                                 # indices NSE's file does not carry (BSE Sensex)
         try:
@@ -1014,7 +1022,7 @@ def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataF
                      len(suspects), ", ".join(suspects[:20]))
         refetch = new + suspects
         full_new, f2 = (download(refetch, cfg, start=start, label="new") if refetch
-                        else (pd.DataFrame(columns=cached.columns), []))
+                        else (cached.iloc[0:0], []))
         failed = f1 + f2
         full_new = _steady_refetch(cached, full_new.dropna(subset=["close"]), set(suspects))
         full_new = _complete_refetch(cached, recent, full_new, suspects)

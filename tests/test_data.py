@@ -400,3 +400,29 @@ def test_a_session_lost_for_many_stocks_is_filled_from_the_exchange(monkeypatch)
     assert len(data.fill_missing_days(few)) == len(few)
     monkeypatch.setattr(data, "bhavcopy_any", lambda d: None)  # exchange unreachable: nothing changes
     assert len(data.fill_missing_days(df)) == len(df)
+
+
+def test_a_day_with_nothing_to_download_again_keeps_real_dates(monkeypatch, tmp_path):
+    """28 Dec 2026: no new stock and no split, so the empty download joined to the prices made every date a
+    plain object, and the scan stopped at the check for stocks that had left NSE for a while."""
+    from scanner import bse
+    days = pd.bdate_range("2026-12-01", "2026-12-24")
+    bars = lambda s, ds: pd.DataFrame({"date": ds, "symbol": s, "open": 10.0, "high": 11.0, "low": 9.0,
+                                       "close": 10.0, "volume": 1000.0})
+    cached = pd.concat([bars("AAA", days), bars("^NSEI", days)], ignore_index=True)
+    monkeypatch.setattr(data, "PRICES_FILE", tmp_path / "p.parquet")
+    monkeypatch.setattr(data, "DATA", tmp_path)
+    monkeypatch.setattr(data, "INDICES", {"^NSEI": "Nifty 50"})
+    monkeypatch.setattr(data, "market_closed_for", lambda *a, **k: True)
+    monkeypatch.setattr(data, "add_special_sessions", lambda df, only=None: df)
+    monkeypatch.setattr(data, "repair_splits", lambda df: df)
+    new_day = [pd.Timestamp("2026-12-28")]
+    fresh = pd.concat([bars("AAA", new_day), bars("^NSEI", new_day)], ignore_index=True)
+    monkeypatch.setattr(data, "_recent_from_nse", lambda c, old, cfg: (fresh, [], new_day[0]))
+    cached.to_parquet(tmp_path / "p.parquet")
+    df = data.update_prices(["AAA"], {"data": {"index_backfill": False}})
+    assert pd.api.types.is_datetime64_any_dtype(df["date"])
+    assert df["close"].dtype == "float64" and len(df) == len(cached) + 2
+    assert bse.nse_holes(df, cached) == {}                      # this call crashed
+    empty = data._no_rows()
+    assert pd.api.types.is_datetime64_any_dtype(pd.concat([cached, empty])["date"])
