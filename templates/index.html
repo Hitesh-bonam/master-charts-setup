@@ -6,7 +6,11 @@
 <title>{{ site.title }}</title>
 <meta name="description" content="{{ site.tagline }}">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2316a34a'/><path d='M6 22 L12 14 L17 18 L26 8' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/></svg>">
-<link rel="stylesheet" href="assets/style.css?v={{ version }}">
+<link rel="stylesheet" href="assets/style.css?v={{ version }}" onerror="var l=this,n=+(l.dataset.n||0)+1;if(n<20)setTimeout(function(){var c=l.cloneNode();c.dataset.n=n;c.href='assets/style.css?v={{ version }}&r='+n;l.replaceWith(c)},Math.min(700*n,8000))">
+<link rel="preload" as="script" href="assets/sync-config.js?v={{ version }}">
+<link rel="preload" as="script" href="assets/chart.js?v={{ version }}">
+<link rel="preload" as="script" href="assets/backtest.js?v={{ version }}">
+<link rel="preload" as="script" href="assets/app.js?v={{ version }}">
 <script>
   try { if (localStorage.getItem("bp_theme") === "dark" || (!localStorage.getItem("bp_theme") && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark"); } catch (e) {}
 </script>
@@ -44,9 +48,34 @@
   Educational only, not investment advice.
 </footer>
 <div id="tooltip" class="tooltip"></div>
-<script src="assets/sync-config.js?v={{ version }}"></script>
-<script src="assets/chart.js?v={{ version }}"></script>
-<script src="assets/backtest.js?v={{ version }}"></script>
-<script src="assets/app.js?v={{ version }}"></script>
+<script>
+  // The four program files, one after the other. One that fails, or hasn't come after 15 s, is asked for again
+  // (as every data file is): with plain script tags a single lost file left the page on "Loading…" for good.
+  (function () {
+    var files = ["sync-config", "chart", "backtest", "app"], v = "{{ version }}";
+    function load(i) {
+      if (i === files.length) return;
+      var tries = 0, arrived = false, timer = null;
+      function again(ms) { clearTimeout(timer); timer = setTimeout(ask, ms); }
+      function ask() {
+        if (arrived || tries >= 60) return;
+        var s = document.createElement("script");
+        s.src = "assets/" + files[i] + ".js?v=" + v + (tries ? "&r=" + tries : "");
+        s.onload = function () { if (arrived) return; arrived = true; clearTimeout(timer); window.removeEventListener("online", ask); load(i + 1); };
+        s.onerror = function () { if (!arrived) again(Math.min(700 * tries, 8000)); };
+        tries++;
+        if (tries === 4) say();
+        again(15000);
+        document.body.appendChild(s);
+      }
+      window.addEventListener("online", ask);
+      ask();
+    }
+    function say() {
+      document.getElementById("app").innerHTML = '<div class="loading">The site is slow to load. Check your connection: it keeps trying by itself.<br><br><button class="btn primary" onclick="location.reload()">Reload the page</button></div>';
+    }
+    load(0);
+  })();
+</script>
 </body>
 </html>

@@ -1,6 +1,11 @@
 [
  {
   "d": "2026-12-28",
+  "t": "The site no longer gets stuck on Loading",
+  "s": "If one of the site's files is lost on the way, the page now asks for it again by itself. Before, it stayed on Loading until you refreshed."
+ },
+ {
+  "d": "2026-12-28",
   "t": "Today's candle follows the market sooner",
   "s": "While the market is open, prices and today's candle on every chart (daily, weekly and monthly) update every 15 minutes, delayed up to about 20 minutes. An open page now looks for new prices every 3 minutes, and as soon as you come back to it."
  },

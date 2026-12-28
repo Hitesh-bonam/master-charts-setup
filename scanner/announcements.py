@@ -147,6 +147,12 @@ def merge(new: list[dict], keep_days: int = KEEP_DAYS) -> list[dict]:
     return allx
 
 
+def plain_desc(desc: str) -> str:
+    """NSE's own form leaves the word "undefined" where the kind of meeting was not chosen ("Proceedings of
+    undefined held on December 28, 2026"): leave the word out."""
+    return re.sub(r"\s+", " ", re.sub(r"\b(?:(?:of|the|for)\s+)*undefined\b", "", desc)).strip()
+
+
 def site_payload(days: int = 45) -> dict:
     """What the website shows: the last `days` days of filings."""
     try:
@@ -161,6 +167,8 @@ def site_payload(days: int = 45) -> dict:
             continue
         if not x.get("sym"):
             x = {**x, "sym": names.get(_norm(x["co"]))}
+        if "undefined" in (x.get("desc") or ""):
+            x = {**x, "desc": plain_desc(x["desc"])}
         rows.append(x)
     return {"built": datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "items": rows}
 

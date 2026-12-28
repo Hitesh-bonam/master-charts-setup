@@ -87,3 +87,10 @@ def test_only_company_shares_count_as_bse_stocks():
     for code, name, isin in (("800603", "SGBDE31III", "IN0020230168"), ("974634", "EELZC27", "INE468N07615"), ("600180", "HDFC BANK LT", "INE040A01026"),
                              ("750723", "SANDUMA-RE", "INE149K20016"), ("544268", "METAL", "INF769K01LY7")):
         assert not is_share(code, name, isin), name
+
+
+def test_filing_text_without_nses_undefined():
+    from scanner.announcements import plain_desc
+    assert plain_desc("Proceedings of undefined held on December 28, 2026") == "Proceedings held on December 28, 2026"
+    assert plain_desc("Srutinizers report of undefined held on December 17, 2026.") == "Srutinizers report held on December 17, 2026."
+    assert plain_desc("Board meeting outcome") == "Board meeting outcome"

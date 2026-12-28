@@ -1,6 +1,8 @@
 /* master.charts — single page app. Data: data/results.json (+ charts/, feed, market, breadth, backtest). */
 (function () {
   "use strict";
+  if (window.MC_STARTED) return;        // asked for twice on a slow connection (see index.html) and both copies came
+  window.MC_STARTED = true;
 
   // ------------------------------------------------------------------ state & storage
   const S = { R: null, rows: [], bySym: {}, feed: null, market: null, breadth: null, charts: {}, bt: {} };
@@ -3067,10 +3069,13 @@
       if (sync.dirty) return;
       if (await sync.pull()) { updateWlCount(); if (typeof updateAlertCount === "function") { updateAlertCount(); updatePaCount(); } setupProfiles(); refresh(); }
     });
-    try { await loadMain(); } catch (e) {
-      app().innerHTML = `<div class="loading">The data didn't load. Check your connection, then try again.<br><br><button class="btn primary" id="ld-again">Try again</button></div>`;
-      $("#ld-again").onclick = () => location.reload();
-      return;
+    for (let k = 1; ; k++) {
+      try { await loadMain(); break; } catch (e) {
+        app().innerHTML = `<div class="loading">The data didn't load. Check your connection: it keeps trying by itself.<br><br><button class="btn primary" id="ld-again">Try again</button></div>`;
+        $("#ld-again").onclick = () => location.reload();
+        // again after a few seconds, or as soon as the connection is back
+        await new Promise((next) => { const t = setTimeout(next, Math.min(2000 * k, 15000)); window.addEventListener("online", () => { clearTimeout(t); next(); }, { once: true }); });
+      }
     }
     updateAlertCount(); updatePaCount();
     window.addEventListener("hashchange", route);
