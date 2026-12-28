@@ -2119,6 +2119,14 @@
 "ANILLTD": {
 "tried": "2026-12-12"
 },
+"ANJALILAB": {
+"industry": "Specialty Industrial Machinery",
+"mcap": null,
+"name": null,
+"sector": "Industrials",
+"shares": null,
+"ts": "2026-12-28"
+},
 "ANJANI": {
 "industry": "Textile Manufacturing",
 "mcap": 387924992,
@@ -5696,6 +5704,9 @@
 "sector": "Technology",
 "shares": 23612932,
 "ts": "2026-12-11"
+},
+"CAMLIN-RE1": {
+"tried": "2026-12-28"
 },
 "CAMLINFINE": {
 "industry": "Specialty Chemicals",
