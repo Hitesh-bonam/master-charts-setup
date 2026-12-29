@@ -884,11 +884,11 @@ def _complete_refetch(cached: pd.DataFrame, recent: pd.DataFrame, fresh: pd.Data
         return fresh
     lost = sorted(set(suspects) - set(fresh["symbol"].unique()))
     if lost:
-        log.warning("Yahoo returned no history for %s — keeping the one we have", ", ".join(lost[:10]))
+        log.warning("Yahoo returned no history for %s — keeping what we have and the exchange's own bars", ", ".join(lost[:10]))
         fresh = pd.concat([fresh, cached[cached["symbol"].isin(lost)]], ignore_index=True)
     last = fresh.groupby("symbol")["date"].max()
     r = recent[recent["symbol"].isin(suspects)].dropna(subset=["close"])
-    add = r[r["date"] > r["symbol"].map(last).fillna(pd.Timestamp.min)]
+    add = r[r["date"] > pd.to_datetime(r["symbol"].map(dict(last))).fillna(pd.Timestamp("1900-01-01"))]      # dict: also works when nothing was fetched
     if len(add):
         log.info("newest bar from the exchange's file for %s", ", ".join(sorted(set(add["symbol"]))[:10]))
         fresh = pd.concat([fresh, add[[c for c in fresh.columns if c in add.columns]]], ignore_index=True)
@@ -1003,7 +1003,7 @@ def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataF
         new = [s for s in want if s not in have]
         old = [s for s in want if s in have]
         last = cached["date"].max()
-        nse = _recent_from_nse(cached, old, cfg) if dcfg.get("daily_source", "nse") == "nse" else None
+        nse = _recent_from_nse(cached, want, cfg) if dcfg.get("daily_source", "nse") == "nse" else None
         if nse is not None:
             recent, suspects, since = nse
             f1 = []
@@ -1020,14 +1020,14 @@ def update_prices(symbols: list[str], cfg: dict, full: bool = False) -> pd.DataF
         if suspects:
             log.info("history changed for %d symbols (split/bonus?) — re-downloading: %s",
                      len(suspects), ", ".join(suspects[:20]))
-        refetch = new + suspects
+        refetch = list(dict.fromkeys(new + suspects))
         full_new, f2 = (download(refetch, cfg, start=start, label="new") if refetch
                         else (cached.iloc[0:0], []))
         failed = f1 + f2
         full_new = _steady_refetch(cached, full_new.dropna(subset=["close"]), set(suspects))
-        full_new = _complete_refetch(cached, recent, full_new, suspects)
+        full_new = _complete_refetch(cached, recent, full_new, refetch)      # a company's first day can reach Yahoo late
         keep = cached[~cached["symbol"].isin(suspects)]
-        fresh = recent[~recent["symbol"].isin(suspects)]
+        fresh = recent[~recent["symbol"].isin(refetch)]
         # a fresh bar replaces the cached bar of the same symbol and day; cached days Yahoo
         # no longer returns are kept
         key = lambda d: d["symbol"].astype(str) + "|" + d["date"].dt.strftime("%Y%m%d")

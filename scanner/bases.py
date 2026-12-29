@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -818,8 +819,9 @@ def analyze(arr: dict, cfg: dict, stock_at, pre_ath=None, window: int | None = N
     Returns forming bases, breakout episodes, chart bases and chart marks."""
     eng = Engine(arr, cfg, pre_ath)
     n = eng.n
-    if n < 30:
-        return {"forming": [], "episodes": [], "chart": [], "marks": {}, "n": n}
+    if n < 30:                                    # too young for a base: only its candles are shown
+        return {"engine": eng, "walk": SimpleNamespace(breakouts=[], crosses=[]), "forming": [], "episodes": [],
+                "chart": [], "marks": {}, "w0": max(0, n - int(window or cfg["bases"].get("history_sessions", 520))), "n": n}
     w = eng.walk(record_crosses=True)
     last = n - 1
     window = window or int(cfg["bases"].get("history_sessions", 520))

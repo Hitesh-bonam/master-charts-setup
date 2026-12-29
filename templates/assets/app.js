@@ -688,7 +688,7 @@
   function invLink(r) {
     const page = S.X.inv[r.s];
     if (page) return `https://in.investing.com/equities/${page.replace(/(\?|$)/, "-chart$1")}`;
-    const ex = r.ser ? "NSEI" : "BSE", code = r.ser ? r.s : S.X.bse[r.s];
+    const ex = r.ser ? "NSEI" : "BSE", code = r.ser ? r.s : S.X.bse[r.s] || r.code;
     if (!code) return `https://in.investing.com/search/?q=${encodeURIComponent(S.X.isin[r.s] || r.n || r.s)}`;
     const end = Date.parse(todayIST()), t = `${ex}:${code}`, key = "asset_price_close_adj";
     const q = { chartType: "timeseries", fullTickers: [t], assets: [{ ticker: t, assetName: r.n || r.s }], metricKeys: [key],
@@ -1150,7 +1150,7 @@
     const F_ = ["s", "n", "x", "c", "chg", "t", "mcap", "sec", "d", "code"];
     const base = S.allStocks.rows.map((a) => { const o = {}; F_.forEach((k, i) => (o[k] = a[i])); const r = S.bySym[o.s];
       const lq = liveQ(o.s); if (lq) { o.c = lq[3]; o.chg = lq[5]; o.d = S.allStocks.asof; }      /* today's delayed price, as on the stock page */
-      o.rs = r ? r.SM.rs : null; o.site = !!r; return o; }).filter((o) => o.x & X);
+      o.rs = r ? r.SM.rs : null; o.site = !!r; o.new = r ? -r.SM.listedSess : null; return o; }).filter((o) => o.x & X);
     const st = store.get("list_" + kind, { q: "", sec: "", sort: "mcap", dir: -1, only: false });
     const secs = Array.from(new Set(base.map((o) => o.sec).filter(Boolean))).sort();
     const both = base.filter((o) => o.x === 3).length;
@@ -1162,7 +1162,7 @@
         <input id="al-q" type="search" placeholder="Search symbol or name…" value="${esc(st.q)}" style="width:240px" autocomplete="off" spellcheck="false">
         <label>Sector <select id="al-sec"><option value="">All</option>${secs.map((x) => `<option ${x === st.sec ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
         <div class="seg" id="al-view"><button data-v="cards" class="${st.view !== "list" ? "on" : ""}">Charts</button><button data-v="list" class="${st.view === "list" ? "on" : ""}">List</button></div>
-        <label>Sort <select id="al-sort">${[["mcap", "Market cap"], ["chg", "1-day change"], ["t", "Turnover"], ["rs", "RS"], ["s", "Symbol"]].map(([v, t]) => `<option value="${v}" ${st.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label>Sort <select id="al-sort">${[["mcap", "Market cap"], ["chg", "1-day change"], ["t", "Turnover"], ["rs", "RS"], ["new", "Newest first"], ["s", "Symbol"]].map(([v, t]) => `<option value="${v}" ${st.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label id="al-bars-l" style="${st.view === "list" ? "display:none" : ""}">Chart <select id="al-bars">${[[63, "3M"], [126, "6M"], [190, "9M"], [252, "1Y"], [500, "2Y"]].map(([b, t]) => `<option value="${b}" ${b === (S.chartBars || 190) ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label id="al-only-l" style="${st.view !== "list" ? "display:none" : ""}"><input type="checkbox" id="al-only" ${st.only ? "checked" : ""}> Only stocks with a chart here</label>
         <span class="muted tiny" id="al-n"></span>
@@ -1370,16 +1370,35 @@
     // "ema20",                                        // taken off on request: EMA 21 is used instead
     // "sma10", "sma20", "sma50", "sma150", "sma200",   // simple MAs: taken off the stock chart on request (uncomment to bring back)
   ];
+  // a share that trades too little to have a chart here: its price from the exchanges' files, and where to see its chart
+  async function quotePage(sym, rt) {
+    const o = (await allList()).find((x) => x.s === sym);
+    if (rt !== routeSeq) return;
+    if (!o) {
+      app().innerHTML = `<h1>${esc(sym)}</h1><p class="muted">No share with this symbol traded on NSE or BSE in the last few sessions. A company listing today appears here after the evening update.
+        <a href="${tvLink({ s: sym, ser: 1 })}" target="_blank" rel="noopener">Look on TradingView ↗</a> · <a href="${gfLink({ s: sym, ser: 1 })}" target="_blank" rel="noopener">Google Finance ↗</a></p>`;
+      return;
+    }
+    const nse = o.x & 1, num = /^\d+$/.test(sym), r = { s: sym, n: o.n, ser: nse ? 1 : null, code: o.code };
+    const page = num ? o.code || sym : nse ? sym : o.code || sym;
+    app().innerHTML = `<div class="stock-top"><div class="sp-title">
+        <h1>${esc(o.n)} <span class="muted sp-sym">${esc(sym)}</span></h1>
+        <div class="sp-links">${nse ? `<a class="pill" href="${nseLink(r)}" target="_blank" rel="noopener">NSE ↗</a>` : ""}
+          ${o.code ? `<a class="pill" href="https://www.bseindia.com/stock-share-price/${slugOf(o.n || sym)}/${slugOf(sym)}/${esc(o.code)}/" target="_blank" rel="noopener">BSE ↗</a>` : ""}</div>
+        <div class="muted">${esc(o.sec || "")}</div></div>
+      <div class="sp-price"><b style="font-size:22px">${inr(o.c)}</b> <span class="${cls(o.chg)}">(${pct(o.chg, 2)})</span>
+        <div class="muted tiny">close of ${esc(dMin(o.d))} · ₹${n2(o.t, 2)} cr traded · mcap ${crore(o.mcap)}</div></div></div>
+      <div class="card" style="padding:16px"><p style="margin-top:0">This share is very small or hardly trades, so it has no chart or screens here. It gets them automatically once it trades enough.</p>
+        <div class="row">${num ? "" : `<a class="btn small" href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a>`}
+        <a class="btn small" href="https://www.screener.in/company/${encodeURIComponent(page)}/" target="_blank" rel="noopener">Screener.in ↗</a>
+        ${nse || o.code || S.X.inv[sym] ? `<a class="btn small" href="${esc(invLink(r))}" target="_blank" rel="noopener" title="Opens this stock's chart on Investing.com">Investing ↗</a>` : ""}</div></div>`;
+  }
   async function stockPage(sym) {
     const rt = routeSeq;
     const kept = S.auto && S.view && S.view.sym === sym ? S.view.get() : null;      // an automatic refresh: the chart as it was
     S.view = null;
     const r = S.bySym[sym];
-    if (!r) {
-      app().innerHTML = `<h1>${esc(sym)}</h1><p class="muted">Not in today's universe (too illiquid, too new, or not an NSE EQ/BE stock).
-        <a href="${tvLink({ s: sym, ser: 1 })}" target="_blank" rel="noopener">Open on TradingView ↗</a> · <a href="${gfLink({ s: sym, ser: 1 })}" target="_blank" rel="noopener">Google Finance ↗</a></p>`;
-      return;
-    }
+    if (!r) return quotePage(sym, rt);
     if (!S.market) { try { S.market = await getJSON("data/market.json"); } catch (e) { S.market = {}; } }
     if (rt !== routeSeq) return;          // the user moved on while this loaded: never draw over the page they're on now
     const rule = playedRule();
@@ -2643,18 +2662,33 @@
   }
 
   // ------------------------------------------------------------------ search
+  // every share of both exchanges, as objects (the list of the "all stocks" pages); empty when it can't be had
+  async function allList() {
+    if (!S.allStocks) { try { S.allStocks = await getJSON("data/all_stocks.json"); } catch (e) { S.allStocks = null; } }
+    if (!S.allStocks || !S.allStocks.rows) return [];
+    const F = ["s", "n", "x", "c", "chg", "t", "mcap", "sec", "d", "code"];
+    return S.allStocks.list || (S.allStocks.list = S.allStocks.rows.map((a) => Object.fromEntries(F.map((k, i) => [k, a[i]]))));
+  }
+
   function setupSearch() {
     const inp = $("#search"), box = $("#search-results");
     let sel = 0, hits = [];
     const show = () => {
       const q = inp.value.trim().toUpperCase();
       if (!q) { box.style.display = "none"; return; }
-      hits = S.rows.filter((r) => r.s.startsWith(q)).concat(S.rows.filter((r) => !r.s.startsWith(q) && (r.s.includes(q) || (r.n || "").toUpperCase().includes(q)))).slice(0, 12);
+      // stocks with a page of their own first, then every other share of NSE and BSE; an exact symbol always on top
+      const others = ((S.allStocks || {}).list || []).filter((o) => !S.bySym[o.s]);
+      const find = (list) => { const a = [], b = []; for (const r of list) { if (r.s.startsWith(q)) a.push(r); else if (r.s.includes(q) || (r.n || "").toUpperCase().includes(q)) b.push(r); } return a.concat(b); };
+      hits = find(S.rows).slice(0, 12); const more = find(others);
+      hits = hits.slice(0, Math.max(8, 12 - more.length)).concat(more).slice(0, 12);
+      const ex = hits.concat(more).find((r) => r.s === q); if (ex) hits = [ex, ...hits.filter((r) => r !== ex)].slice(0, 12);
       sel = 0;
       box.innerHTML = hits.map((r, i) => `<a href="#/stock/${encodeURIComponent(r.s)}" class="${i === 0 ? "sel" : ""}"><b>${esc(r.s)}</b><span class="muted tiny">${esc((r.n || "").slice(0, 34))}</span></a>`).join("") || `<div class="muted" style="padding:8px">No match</div>`;
       box.style.display = "block";
     };
-    inp.addEventListener("input", show);
+    const all = () => allList().then(() => { if (inp.value.trim() && document.activeElement === inp) show(); });
+    inp.addEventListener("focus", all);
+    inp.addEventListener("input", () => { show(); if (!(S.allStocks || {}).list) all(); });
     inp.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === "ArrowDown" ? 1 : -1)));

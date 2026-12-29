@@ -195,7 +195,9 @@ def update(symbols: pd.DataFrame, start: str, end=None, workers: int = 6) -> pd.
     CODE_SYM_FILE.write_text(json.dumps(code2sym), encoding="utf-8")
     BSE_DAYS.write_text(json.dumps(sorted(done)), encoding="utf-8")
     try:
-        update_only(raw_days, nse_isins, set(symbols["symbol"].astype(str)))
+        from .data import DELISTED_FILE
+        gone = set(pd.read_parquet(DELISTED_FILE, columns=["symbol"])["symbol"]) if DELISTED_FILE.exists() else set()
+        update_only(raw_days, nse_isins, set(symbols["symbol"].astype(str)), gone)
         backfill_new_only()
     except Exception as e:
         log.warning("BSE-only stocks not updated this run: %s", e)
@@ -466,13 +468,20 @@ def scan_only(nse_isins: set, nse_symbols: set, start: str, end=None, workers: i
     CODES_FILE.write_text(json.dumps(codes), encoding="utf-8")
 
 
-def update_only(days_frames: list, nse_isins: set, nse_symbols: set) -> None:
+NEW_LISTINGS = (544870, 589999)      # BSE codes of companies listed since mid-August 2026
+
+
+def update_only(days_frames: list, nse_isins: set, nse_symbols: set, gone_symbols: set = frozenset()) -> None:
     """Daily: add the new days' bars of kept BSE-only stocks, and start keeping any other BSE-only stock
-    whose 20-day median turnover reaches ₹1 cr (its earlier history comes from Yahoo's BSE quote)."""
+    whose 20-day median turnover reaches ₹1 cr (its earlier history comes from Yahoo's BSE quote).
+
+    A newly listed company joins on its first day, whatever it trades (BSE numbers its listings in order). It leaves
+    again after 11 months if it never became liquid, before it would have a year of prices and count in the RS ranking."""
     if not ONLY_META.exists() or not days_frames:
         return
     meta = json.loads(ONLY_META.read_text(encoding="utf-8"))
     sym, watch = meta["symbols"], meta.setdefault("watch", {})
+    new = meta.setdefault("new", {})                    # {code: first day seen} of the new listings not yet liquid
     new_rows = []
     for b in sorted(days_frames, key=lambda x: x["date"].iloc[0]):
         b = b[~b["isin"].isin(nse_isins)]
@@ -480,20 +489,33 @@ def update_only(days_frames: list, nse_isins: set, nse_symbols: set) -> None:
         if len(kept):
             new_rows.append(kept.assign(symbol=kept["code"].map(sym)))
         for c_, v_, n_, i_ in zip(b["code"], b["value"], b["name"], b["isin"]):
-            if c_ in sym or not is_share(c_, n_, i_):
+            if (c_ in sym and c_ not in new) or not is_share(c_, n_, i_):
                 continue
             w = (watch.get(c_) or [])[-19:] + [float(v_)]
             watch[c_] = w
-            if len(w) >= 10 and float(np.median(w)) >= 1.0:
+            liquid = len(w) >= 10 and float(np.median(w)) >= 1.0
+            if c_ in new:
+                if liquid:
+                    del new[c_]                       # stays for good, like any other liquid stock
+                continue
+            fresh = len(str(c_)) == 6 and NEW_LISTINGS[0] <= int(c_) <= NEW_LISTINGS[1]
+            if liquid or (fresh and c_ not in meta.setdefault("left", [])):
                 n = "".join(ch for ch in str(n_).upper() if ch.isalnum() or ch in "&-")[:20] or c_
                 if n in nse_symbols:
                     continue                          # an NSE company under an old ISIN
-                if n in sym.values():
+                if n in sym.values() or (fresh and n in gone_symbols):      # a new company using a dead NSE company's symbol
                     n = f"{n}.B"
                 sym[c_] = n
                 meta.setdefault("names", {})[c_] = n_
                 meta.setdefault("backfill", []).append(c_)
-                log.info("BSE-only stock %s (%s) is now liquid enough — added", n, c_)
+                new_rows.append(b[b["code"] == c_].assign(symbol=n))
+                if not liquid:
+                    new[c_] = f"{pd.Timestamp(b['date'].iloc[0]):%Y-%m-%d}"
+                log.info("BSE-only stock %s (%s) %s — added", n, c_, "is now liquid enough" if liquid else "is a new listing")
+    day = max(pd.Timestamp(x["date"].iloc[0]) for x in days_frames)
+    for c_ in [k for k, d in new.items() if (day - pd.Timestamp(d)).days > 330]:
+        del new[c_], sym[c_]
+        meta.setdefault("left", []).append(c_)
     if new_rows:
         add = pd.concat(new_rows, ignore_index=True).drop(columns=["name"])
         old = pd.read_parquet(ONLY_FILE) if ONLY_FILE.exists() else None
@@ -583,6 +605,8 @@ def backfill_new_only() -> None:
             left.append(c_)
             continue
         h.index = pd.DatetimeIndex(h.index).tz_localize(None).normalize()
+        if c_ in meta.get("new", {}):
+            meta["new"][c_] = min(meta["new"][c_], f"{h.index.min():%Y-%m-%d}")      # its real first day
         add.append(pd.DataFrame({"date": h.index, "isin": "", "code": c_, "open": h["Open"].values, "high": h["High"].values,
                                  "low": h["Low"].values, "close": h["Close"].values, "prev": h["Close"].shift(1).values,
                                  "volume": h["Volume"].values, "value": (h["Close"] * h["Volume"] / 1e7).values,

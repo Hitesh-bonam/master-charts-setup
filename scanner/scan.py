@@ -95,9 +95,9 @@ class StockMeasures:
         }
 
 
-def analyze_symbol(p: Panel, sm: StockMeasures, sym: str, cfg: dict, pre_ath=None, window=None) -> dict | None:
+def analyze_symbol(p: Panel, sm: StockMeasures, sym: str, cfg: dict, pre_ath=None, window=None, min_bars: int = 30) -> dict | None:
     arr = stock_arrays(p, sym)
-    if not arr or len(arr["c"]) < 30:
+    if not arr or len(arr["c"]) < min_bars:
         return None
     g0 = len(p.dates) - len(arr["c"])
 
@@ -135,7 +135,7 @@ def build_row(sym: str, res: dict, info: dict) -> dict:
         **info,
         "d": dates[last].strftime("%Y-%m-%d"),
         "o": _r(o), "h": _r(h), "l": _r(l), "c": _r(c), "v": int(v),
-        "chg": _r((c / pc - 1) * 100),
+        "chg": _r((c / pc - 1) * 100) if n > 1 else None,      # the first day of trading has no day before
         "rv": _r(v / vmed if vmed > 0 else None),
         "t1": _r(c * v / 1e7, 2),
         "sm": pack_sm(sm_now),

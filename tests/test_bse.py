@@ -82,7 +82,7 @@ def test_bse_only_daily_update_adds_newly_liquid_stock(monkeypatch, tmp_path):
     assert meta["backfill"] == ["500222"]
     d = pd.read_parquet(tmp_path / "only.parquet")
     assert (d["symbol"] == "KEPT").sum() == 12
-    assert (d["symbol"] == "NEWBIE").sum() == 2     # kept from the day after it qualified; Yahoo fills the rest
+    assert (d["symbol"] == "NEWBIE").sum() == 3     # kept from the day it qualified; Yahoo fills the rest
 
 
 def test_band_breaks_adjusts_impossible_bse_moves():

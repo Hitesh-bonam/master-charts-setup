@@ -43,7 +43,7 @@ def nse_day(day) -> pd.DataFrame | None:
         log.info("NSE file %s: %s", day.date(), exc)
         return None
     raw = raw[raw["SctySrs"].isin(NSE_SHARE_SERIES) & raw["ISIN"].astype(str).str.startswith("INE")
-              & ~raw["TckrSymb"].astype(str).str.endswith("-RE")]          # rights entitlements are not shares
+              & ~raw["TckrSymb"].astype(str).str.contains(r"-RE\d*$")]          # rights entitlements are not shares
     return pd.DataFrame({"date": day.normalize(), "isin": raw["ISIN"].astype(str), "symbol": raw["TckrSymb"].astype(str),
                          "name": raw["FinInstrmNm"].astype(str), "close": raw["ClsPric"].astype(float),
                          "prev": _day_before(raw["PrvsClsgPric"], raw["OpnPric"], raw["HghPric"]), "value": raw["TtlTrfVal"].astype(float) / 1e7,

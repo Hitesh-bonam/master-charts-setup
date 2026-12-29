@@ -13,6 +13,7 @@ import json
 import os
 import logging
 import math
+import re
 import shutil
 import sys
 import time
@@ -105,6 +106,7 @@ def chart_payload(res: dict, cfg: dict) -> dict:
 
 
 _CTX: dict = {}
+RIGHTS = re.compile(r"-RE\d*$")
 
 
 def _scan_one(sym):
@@ -112,7 +114,7 @@ def _scan_one(sym):
     c = _CTX
     p, cfg, u = c["p"], c["cfg"], c["u"]
     try:
-        res = analyze_symbol(p, c["sm"], sym, cfg, pre_ath=c["ath"].get(sym))
+        res = analyze_symbol(p, c["sm"], sym, cfg, pre_ath=c["ath"].get(sym), min_bars=1)
     except Exception as e:                       # one bad series must not stop the run
         log.warning("%s: analysis failed: %s", sym, e)
         return None
@@ -123,7 +125,7 @@ def _scan_one(sym):
     b_days = [g0 + b_ for (s_, p_, b_, lvl, over) in w.breakouts]
     s_days = [g0 + d_ for (d_, s_, p_, lvl, over, above) in w.crosses if not above]
     cands = []
-    if c["do_bt"]:
+    if c["do_bt"] and res["n"] >= 30:
         try:
             cands = bt_mod.candidates_for_stock(res, sym, cfg, c["bt_screens"], c["g_bt"])
         except Exception as e:
@@ -133,7 +135,12 @@ def _scan_one(sym):
     mc = s_now.get("mcap")
     thin = ((s_now.get("turn") or 0) < u.get("keep_min_turnover_cr", 0.25)
             or (mc is not None and mc < u.get("keep_min_mcap_cr", 100)))
-    if (g0 + last < c["n_dates"] - 5                                   # not traded in the last week
+    # a company listed within the last year has its page and chart from its first day, however little it trades.
+    # No screen lists it for that: under 30 sessions it has no bases, and the screens keep their liquidity floors
+    young = res["n"] < u.get("new_listing_sessions", 252)
+    thin = thin and not young
+    if (RIGHTS.search(sym)                                             # a rights entitlement is not a share
+            or g0 + last < c["n_dates"] - 5                            # not traded in the last week
             or (s_now.get("price") or 0) < min(u["min_price"], 10)
             or (thin and not u.get("keep_thin_if_listed", True))):
         return b_days, s_days, cands, None, None
@@ -190,10 +197,11 @@ def _all_stocks(p, nse_syms: set, bse_only: set, bse_val, names: dict, meta: dic
     close = p.close.iloc[-10:]
     turn = p.turnover_cr.iloc[-10:]
     bse_recent = (bse_val.iloc[-10:].fillna(0).sum() > 0) if bse_val is not None else None
+    codes = {s_: c_ for c_, s_ in bse_mod.only_symbols().items()}
     rows = []
     for sym in close.columns:
         col = close[sym].dropna()
-        if col.empty:
+        if col.empty or RIGHTS.search(sym):
             continue
         on_nse = sym in nse_syms and sym not in bse_only
         on_bse = sym in bse_only or bool(bse_recent is not None and bse_recent.get(sym, False))
@@ -209,7 +217,7 @@ def _all_stocks(p, nse_syms: set, bse_only: set, bse_val, names: dict, meta: dic
                      round((c / prev - 1) * 100, 2) if prev else None,
                      round(float(t_.iloc[-1]), 2) if len(t_) else None,
                      round(float(sh) * c / 1e7, 1) if sh and sh == sh else None,
-                     m.get("sector"), col.index[-1].strftime("%Y-%m-%d")])
+                     m.get("sector"), col.index[-1].strftime("%Y-%m-%d"), codes.get(sym)])
     log.info("all-stocks list: %d (NSE %d, BSE %d)", len(rows), sum(1 for r in rows if r[2] & 1), sum(1 for r in rows if r[2] & 2))
     return {"asof": asof, "rows": rows}
 
@@ -472,9 +480,10 @@ def main(argv=None):
     breadth = mk_mod.breadth(p, cfg, cfg["backtest"]["start"], events=ev)
     indices = mk_mod.index_table(idx_prices, p) if len(idx_df) else []
     g_rets = mk_mod.member_returns(p)
-    ind_groups = mk_mod.groups(rows, "ind", sm_idx, min_size=3, rets=g_rets)
-    sec_groups = mk_mod.groups(rows, "sec", sm_idx, min_size=3, rets=g_rets)
-    nind_groups = mk_mod.groups(rows, "nind", sm_idx, min_size=3, rets=g_rets)
+    seasoned = [r for r in rows if r["sm"][sm_idx["listedSess"]] >= 30]      # a company's first weeks would skew its industry
+    ind_groups = mk_mod.groups(seasoned, "ind", sm_idx, min_size=3, rets=g_rets)
+    sec_groups = mk_mod.groups(seasoned, "sec", sm_idx, min_size=3, rets=g_rets)
+    nind_groups = mk_mod.groups(seasoned, "nind", sm_idx, min_size=3, rets=g_rets)
     hist = mk_mod.group_history(p, {g["g"]: g["members"] for g in ind_groups + sec_groups}, start=str(dates[-260].date()))
     if bench_ok := ("^CRSLDX" in idx_prices["close"].columns):
         bench = idx_prices["close"]["^CRSLDX"].reindex(dates).ffill()
