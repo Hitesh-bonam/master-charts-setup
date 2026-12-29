@@ -1445,6 +1445,14 @@
 "nse_shares": 10505245,
 "tried": "2026-12-12"
 },
+"AJWA": {
+"industry": "Engineering & Construction",
+"mcap": 226569712,
+"name": "Ajwa Projects Limited",
+"sector": "Industrials",
+"shares": 5500600,
+"ts": "2026-12-29"
+},
 "AKANKSHA": {
 "nse_shares": 19580520,
 "tried": "2026-12-12"
@@ -2022,6 +2030,14 @@
 "shares": 20003600,
 "ts": "2026-12-12"
 },
+"ANAND": {
+"industry": "Building Materials",
+"mcap": 836904512,
+"name": "Anand Seamless Limited",
+"sector": "Basic Materials",
+"shares": 11969458,
+"ts": "2026-12-29"
+},
 "ANANDRATHI": {
 "industry": "Asset Management",
 "mcap": 405140668416,
@@ -2304,6 +2320,17 @@
 "sector": "Basic Materials",
 "shares": 77235814,
 "ts": "2026-12-11"
+},
+"APANA": {
+"industry": "Integrated Freight & Logistics",
+"mcap": 351951008,
+"name": "Apana Logistics Limited",
+"sector": "Industrials",
+"shares": 17510000,
+"ts": "2026-12-29"
+},
+"APARADVT": {
+"tried": "2026-12-29"
 },
 "APARINDS": {
 "industry": "Electrical Equipment & Parts",
@@ -6147,6 +6174,14 @@
 "shares": 14762016,
 "ts": "2026-12-11"
 },
+"CENTURYOOH": {
+"industry": "Advertising Agencies",
+"mcap": 315406080,
+"name": "Century Business Media Limited",
+"sector": "Communication Services",
+"shares": 8761280,
+"ts": "2026-12-29"
+},
 "CENTURYPLY": {
 "industry": "Lumber & Wood Production",
 "mcap": 135158931456,
@@ -6618,6 +6653,14 @@
 "sector": "Consumer Cyclical",
 "shares": 10803250,
 "ts": "2026-12-12"
+},
+"CLOUD.B": {
+"industry": "Engineering & Construction",
+"mcap": 747776512,
+"name": "Cloud Interiors Limited",
+"sector": "Industrials",
+"shares": 18211800,
+"ts": "2026-12-29"
 },
 "CLSEL": {
 "industry": "Packaged Foods",
@@ -8198,6 +8241,14 @@
 "sector": "Basic Materials",
 "shares": 44578324,
 "ts": "2026-12-11"
+},
+"DHANWEL": {
+"industry": "Farm Products",
+"mcap": null,
+"name": "Dhanwel Hybrid Seeds Limited",
+"sector": "Consumer Defensive",
+"shares": 9103320,
+"ts": "2026-12-29"
 },
 "DHARAN": {
 "industry": "Real Estate - Development",
@@ -10159,6 +10210,14 @@
 "shares": 54014774,
 "ts": "2026-12-12"
 },
+"FARMPEACE": {
+"industry": "Farm Products",
+"mcap": 645984064,
+"name": "Farm Peace Limited",
+"sector": "Consumer Defensive",
+"shares": 20579296,
+"ts": "2026-12-29"
+},
 "FASCINATE": {
 "nse_shares": 13760893,
 "tried": "2026-12-12"
@@ -10254,6 +10313,14 @@
 "sector": "Consumer Cyclical",
 "shares": 39374679,
 "ts": "2026-12-11"
+},
+"FELDVR.B": {
+"industry": "Department Stores",
+"mcap": 869976960,
+"name": "Future Enterprises Limited",
+"sector": "Consumer Cyclical",
+"shares": 39374679,
+"ts": "2026-12-29"
 },
 "FELIX": {
 "industry": null,
@@ -10473,6 +10540,14 @@
 "sector": "Basic Materials",
 "shares": 109850000,
 "ts": "2026-12-11"
+},
+"FLYHI": {
+"industry": "Travel Services",
+"mcap": 512621472,
+"name": "FLY-HI MARITIME TRAVELS LIMITE",
+"sector": "Consumer Cyclical",
+"shares": 14180400,
+"ts": "2026-12-29"
 },
 "FLYSBS": {
 "nse_shares": 17303751,
@@ -11942,6 +12017,14 @@
 "sector": "Consumer Cyclical",
 "shares": 151707876,
 "ts": "2026-12-12"
+},
+"GOVIN": {
+"industry": "Packaged Foods",
+"mcap": 1522189056,
+"name": "Govindah Nutrition Limited",
+"sector": "Consumer Defensive",
+"shares": 15290698,
+"ts": "2026-12-29"
 },
 "GOVINDRUBB": {
 "tried": "2026-12-12"
@@ -18364,6 +18447,14 @@
 "shares": 7000000,
 "ts": "2026-12-12"
 },
+"LIQVD": {
+"industry": "Advertising Agencies",
+"mcap": 509826720,
+"name": "Liqvd Digital India Limited",
+"sector": "Communication Services",
+"shares": 22263177,
+"ts": "2026-12-29"
+},
 "LKPSEC": {
 "industry": "Capital Markets",
 "mcap": 1137648000,
@@ -19988,6 +20079,14 @@
 "nse_shares": 23984400,
 "tried": "2026-12-12"
 },
+"METATECH": {
+"industry": "Software - Application",
+"mcap": 534402688,
+"name": "Meta Tech Ventures Limited",
+"sector": "Technology",
+"shares": 7953604,
+"ts": "2026-12-29"
+},
 "METHODHUB": {
 "industry": "Information Technology Services",
 "mcap": 1134032000,
@@ -20729,6 +20828,14 @@
 },
 "MOSILVER": {
 "tried": "2026-12-12"
+},
+"MOTHERAGRI": {
+"industry": "Farm Products",
+"mcap": 1033183552,
+"name": "Mother Agri Food Limited",
+"sector": "Consumer Defensive",
+"shares": 21055300,
+"ts": "2026-12-29"
 },
 "MOTHERSON": {
 "industry": "Auto Parts",
@@ -21630,6 +21737,9 @@
 "sector": "Basic Materials",
 "shares": 30042427,
 "ts": "2026-12-11"
+},
+"NEP": {
+"tried": "2026-12-29"
 },
 "NEPHROCARE": {
 "industry": null,
@@ -23265,6 +23375,14 @@
 "nse_shares": 9392388,
 "tried": "2026-12-12"
 },
+"PAPTECH": {
+"industry": "Paper & Paper Products",
+"mcap": 1437781760,
+"name": "Paptech Corp Limited",
+"sector": "Basic Materials",
+"shares": 14095899,
+"ts": "2026-12-29"
+},
 "PAR": {
 "industry": "Drug Manufacturers - Specialty & Generic",
 "mcap": 1379964928,
@@ -23706,6 +23824,14 @@
 "shares": 17550858,
 "ts": "2026-12-12"
 },
+"PESHWA": {
+"industry": "Packaged Foods",
+"mcap": 492449696,
+"name": "Peshwa Wheat Limited",
+"sector": "Consumer Defensive",
+"shares": 19028196,
+"ts": "2026-12-29"
+},
 "PETRONET": {
 "industry": "Oil & Gas Refining & Marketing",
 "mcap": 517500043264,
@@ -23842,6 +23968,14 @@
 "nse_shares": 19346018,
 "tried": "2026-12-12"
 },
+"PHYCHEM": {
+"industry": "Specialty Chemicals",
+"mcap": 304128000,
+"name": "Phychem Technologies Limited",
+"sector": "Basic Materials",
+"shares": 10240000,
+"ts": "2026-12-29"
+},
 "PICCADIL": {
 "industry": "Beverages - Wineries & Distilleries",
 "mcap": 46136692736,
@@ -23903,6 +24037,14 @@
 "sector": null,
 "shares": null,
 "ts": "2026-12-12"
+},
+"PIND": {
+"industry": "Restaurants",
+"mcap": 129094440,
+"name": "Pind Hospitality Limited",
+"sector": "Consumer Cyclical",
+"shares": 5998812,
+"ts": "2026-12-29"
 },
 "PINELABS": {
 "industry": "Software - Infrastructure",
@@ -25124,6 +25266,14 @@
 "sector": "Industrials",
 "shares": 82368654,
 "ts": "2026-12-11"
+},
+"QTFOODS": {
+"industry": "Packaged Foods",
+"mcap": 284361888,
+"name": "Q&T Foods Limited",
+"sector": "Consumer Defensive",
+"shares": 7077200,
+"ts": "2026-12-29"
 },
 "QUADFUTURE": {
 "industry": "Railroads",
@@ -28785,6 +28935,14 @@
 "shares": 13600400,
 "ts": "2026-12-11"
 },
+"SHIVCHEM": {
+"industry": "Agricultural Inputs",
+"mcap": 200600400,
+"name": "Shivchem Agro Limited",
+"sector": "Basic Materials",
+"shares": 7532873,
+"ts": "2026-12-29"
+},
 "SHIVTEXCHEM": {
 "industry": "Chemicals",
 "mcap": 2572122112,
@@ -28959,6 +29117,14 @@
 "SHREESIDHI": {
 "nse_shares": 18846000,
 "tried": "2026-12-12"
+},
+"SHREETNB": {
+"industry": "Building Materials",
+"mcap": 1066182592,
+"name": "Shree TNB Polymers Limited",
+"sector": "Basic Materials",
+"shares": 21344997,
+"ts": "2026-12-29"
 },
 "SHRENIK": {
 "industry": "Paper & Paper Products",
@@ -29782,6 +29948,9 @@
 "shares": 106943405,
 "ts": "2026-12-11"
 },
+"SOBO": {
+"tried": "2026-12-29"
+},
 "SOCL": {
 "nse_shares": 13393552,
 "tried": "2026-12-12"
@@ -29862,6 +30031,14 @@
 "sector": "Technology",
 "shares": 10802489,
 "ts": "2026-12-11"
+},
+"SOLLFEGE": {
+"industry": "Electronics & Computer Distribution",
+"mcap": 551100032,
+"name": "Sollfege Smart Electronics Limited",
+"sector": "Technology",
+"shares": 10000000,
+"ts": "2026-12-29"
 },
 "SOMANYCERA": {
 "industry": "Building Products & Equipment",
@@ -34219,6 +34396,14 @@
 "shares": 52540000,
 "ts": "2026-12-12"
 },
+"VAMAWOVEN": {
+"industry": "Packaging & Containers",
+"mcap": 358557408,
+"name": "VAMA WOVENFAB LIMITED",
+"sector": "Consumer Cyclical",
+"shares": 5188964,
+"ts": "2026-12-29"
+},
 "VAML": {
 "industry": "Aluminum",
 "mcap": 1452150751232,
@@ -35091,6 +35276,14 @@
 "shares": 128825000,
 "ts": "2026-12-12"
 },
+"VIVEKANAND": {
+"industry": "Textile Manufacturing",
+"mcap": 979444992,
+"name": "VIVEKANAND COTSPIN LIMITED",
+"sector": "Consumer Cyclical",
+"shares": 22250000,
+"ts": "2026-12-29"
+},
 "VIVIANA": {
 "industry": "Engineering & Construction",
 "mcap": 6841833472,
@@ -35339,6 +35532,14 @@
 "sector": "Basic Materials",
 "shares": 32982619,
 "ts": "2026-12-11"
+},
+"VRCL": {
+"industry": "Packaged Foods",
+"mcap": 1210820864,
+"name": "VISHWAS REFOILS & CONSUMER LIM",
+"sector": "Consumer Defensive",
+"shares": 9549060,
+"ts": "2026-12-29"
 },
 "VRLLOG": {
 "industry": "Trucking",
