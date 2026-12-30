@@ -3136,7 +3136,7 @@
 "industry": "Information Technology Services",
 "mcap": 1452830976,
 "name": "Avio Smart Market Stack Limited",
-"nse_shares": 304576740,
+"nse_shares": 410936871,
 "sector": "Technology",
 "shares": 304576740,
 "ts": "2026-12-11"
@@ -16790,6 +16790,10 @@
 "nse_shares": 14699200,
 "tried": "2026-12-12"
 },
+"KBUILD": {
+"nse_shares": 39450621,
+"tried": "2026-12-30"
+},
 "KCEIL": {
 "industry": null,
 "mcap": 4514322944,
@@ -18992,6 +18996,9 @@
 "sector": "Financial Services",
 "shares": 28183792,
 "ts": "2026-12-11"
+},
+"MAHARAJA": {
+"tried": "2026-12-30"
 },
 "MAHASTEEL": {
 "industry": "Steel",
@@ -23311,6 +23318,14 @@
 "sector": "Technology",
 "shares": 4800000,
 "ts": "2026-12-12"
+},
+"PANCHATV": {
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 5851000,
+"ts": "2026-12-30"
 },
 "PANCHMAHQ": {
 "industry": "Steel",
@@ -28058,6 +28073,10 @@
 "shares": 207901312,
 "ts": "2026-12-11"
 },
+"SDE": {
+"nse_shares": 2207203452,
+"tried": "2026-12-30"
+},
 "SDREAMS": {
 "nse_shares": 18722386,
 "tried": "2026-12-12"
@@ -29772,6 +29791,14 @@
 "shares": 52660000,
 "ts": "2026-12-11"
 },
+"SKOFFSET": {
+"industry": null,
+"mcap": null,
+"name": null,
+"sector": null,
+"shares": 7743320,
+"ts": "2026-12-30"
+},
 "SKP": {
 "industry": null,
 "mcap": 3651170048,
@@ -31388,6 +31415,10 @@
 "shares": 137179346,
 "ts": "2026-12-11"
 },
+"SUPREET": {
+"nse_shares": 98659844,
+"tried": "2026-12-30"
+},
 "SUPREME": {
 "industry": "Real Estate - Development",
 "mcap": 1077159040,
@@ -32312,6 +32343,10 @@
 "sector": "Industrials",
 "shares": 75280697,
 "ts": "2026-12-11"
+},
+"TCIEXG": {
+"nse_shares": 38444165,
+"tried": "2026-12-30"
 },
 "TCIEXP": {
 "industry": "Integrated Freight & Logistics",
