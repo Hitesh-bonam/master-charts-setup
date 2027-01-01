@@ -105,6 +105,9 @@
     if (!d._lines) d._lines = {};
     const lines = (opts.lines || ["sma50", "sma200"]).map((n) => ({ name: n, v: d._lines[n] || (d._lines[n] = line(n, d.c)) }));
 
+    // a line keeps its colour when another one is switched off: short average blue, long one orange
+    const maCol = (name, k) => col.ma[{ ema9: 0, sma50: 0, ema21: 1, sma200: 1 }[name] ?? k % col.ma.length];
+
     const big = !opts.compact;
     const padR = big ? 64 : 46, padL = 4, padT = big ? 26 : 14, axisH = 18;
     const volH = Math.round((H - padT - axisH) * (big ? 0.18 : 0.18));
@@ -246,7 +249,7 @@
 
     // ---- moving averages
     lines.forEach((ln, k) => {
-      ctx.strokeStyle = col.ma[k % col.ma.length]; ctx.lineWidth = big ? 1.4 : 1.2; ctx.beginPath();
+      ctx.strokeStyle = maCol(ln.name, k); ctx.lineWidth = big ? 1.4 : 1.2; ctx.beginPath();
       let started = false;
       for (let i = Math.max(0, i0 - 1); i <= Math.min(N - 1, i1 + 1); i++) {
         const v = ln.v[i];
@@ -338,7 +341,7 @@
     // ---- right axis: ticks, then tags (MAs, pivot, last close, crosshair price)
     ctx.font = (big ? "11px" : "10px") + " Inter, system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillStyle = col.text;
     const tags = [], tagP = (v) => (big ? fmtP(v) : v >= 10000 ? v.toFixed(0) : v >= 1000 ? v.toFixed(1) : v.toFixed(2));
-    if (big) lines.forEach((ln, k) => { const v = ln.v[i1]; if (v !== null && v <= hi && v >= lo) tags.push({ y: ty(v), t: maName(ln.name), c: col.ma[k % col.ma.length] }); });
+    if (big) lines.forEach((ln, k) => { const v = ln.v[i1]; if (v !== null && v <= hi && v >= lo) tags.push({ y: ty(v), t: maName(ln.name), c: maCol(ln.name, k) }); });
     if (opts.pivot && opts.pivot <= hi && opts.pivot >= lo) tags.push({ y: ty(opts.pivot), t: tagP(opts.pivot), c: col.pivot, pri: 1 });
     if (lc <= hi && lc >= lo) tags.push({ y: ty(lc), t: tagP(lc), c: N > 1 && lc < d.c[N - 2] ? col.down : col.up, pri: 2 });
     tags.sort((a, b) => a.y - b.y);
@@ -392,7 +395,7 @@
       let med = null;
       if (i >= 20) { const a = d.v.slice(i - 20, i).slice().sort((p, q) => p - q); med = (a[9] + a[10]) / 2; }
       if (med) seg("Rel vol " + (d.v[i] / med).toFixed(2) + "×", col.text);
-      if (x < plotW - 120) lines.forEach((ln, k) => { const v = ln.v[i]; if (v !== null) seg(maName(ln.name) + " " + fmtP(v), col.ma[k % col.ma.length]); });
+      if (x < plotW - 120) lines.forEach((ln, k) => { const v = ln.v[i]; if (v !== null) seg(maName(ln.name) + " " + fmtP(v), maCol(ln.name, k)); });
     }
 
     canvas._geom = { i0, i1, N, tx, ty, fy, bw, padL, plotW, padT, priceH, vTop, volH, lo, hi, d, useLog, bars };

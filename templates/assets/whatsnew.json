@@ -1,5 +1,10 @@
 [
  {
+  "d": "2027-01-01",
+  "t": "Clearer explanations, and two colours put right",
+  "s": "Every explanation on the site was checked against the code, and corrected where it was not exact: a failed poke is a close back under the pivot within 5 trading days (not 10), and after it the base keeps its first day while its pivot moves up. The dot for the industry is now green when it is powering up (before, it had the same blue as turning up), and EMA 21 stays orange when you hide EMA 9."
+ },
+ {
   "d": "2026-12-29",
   "t": "New listings from their first day",
   "s": "A company that has just listed on NSE or BSE now gets its page and chart on the evening of its first trading day, instead of after six weeks. Search finds every share traded on NSE and BSE, including the ones too small for the screens. On the NSE and BSE lists, sort by Newest first to see the latest listings."

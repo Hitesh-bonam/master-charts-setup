@@ -90,7 +90,7 @@ GitHub emails to you. The next good run closes it. The limits are in `config.yam
 | New listings (IPOs, new SME/main-board stocks) | every run | NSE's equity list; full history from Yahoo, then screened like any other stock |
 | Splits and bonuses | every run | spotted when NSE's previous close disagrees with ours; that stock's history is re-downloaded already adjusted. Splits Yahoo itself left unadjusted (a −80% day) are fixed from NSE's own move that day |
 | BSE traded value and BSE prices | every trading day | BSE's daily file (free). Turnover = NSE + BSE, as BananaPatterns measures it; a stock's years on BSE before it listed on NSE are charted from BSE |
-| Company announcements | every 15 minutes on weekdays, every 2 hours at weekends | NSE's public announcements, results and board-meeting RSS feeds (`.github/workflows/announcements.yml`, kept in `data/announcements.json`; the site shows the last 45 days) |
+| Company announcements | every 15 minutes on weekdays, every 2 hours at weekends | NSE's public announcements, results and board-meeting RSS feeds (`.github/workflows/announcements.yml`, kept in `data/announcements.json`; the site shows the last 45 days, renewed with the evening update) |
 | BSE-only stocks (not on NSE) | every trading day | BSE's daily file; a BSE-only stock is added once its 20-day median turnover reaches ₹1 cr (history from Yahoo's BSE quote) |
 | Sector, industry, share count (market cap) | new stocks at once, others monthly | Yahoo |
 | Index members, price bands | every run | NSE / niftyindices.com |

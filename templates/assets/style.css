@@ -793,7 +793,7 @@ a.pill { text-decoration: none; }
 .sp-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .sp-facts:empty { display: none; }
 .qd { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
-.qd.pow { background: var(--accent); } .qd.turn { background: var(--ma1); } .qd.cool { background: var(--squat); } .qd.fall { background: var(--down); }
+.qd.pow { background: var(--up); } .qd.turn { background: var(--ma1); } .qd.cool { background: var(--squat); } .qd.fall { background: var(--down); }
 #se-mode { margin-bottom: 12px; }
 .pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .pick label { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }

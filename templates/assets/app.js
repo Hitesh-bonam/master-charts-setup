@@ -182,7 +182,7 @@
   const F = {
     baseWk: ["Base", "wk", "How long the base has lasted, in weeks (sessions ÷ 5), from the day after the pivot day."],
     baseDepth: ["Depth", "%", "How far the base fell from its pivot to its lowest low, in %."],
-    pivot: ["Pivot", "₹", "The base's lid: its highest close. A close above it is a breakout."],
+    pivot: ["Pivot", "₹", "The base's lid: its highest close. A close above it that holds is a breakout."],
     low: ["Base low", "₹", "Lowest low inside the base."],
     coil: ["Tightening", "", "Average daily range in the 2nd half of the base ÷ the 1st half. Under 1 = the price is coiling tighter."],
     dry: ["Dry-up", "", "Average volume in the 2nd half of the base ÷ the 1st half. Under 1 = sellers drying up."],
@@ -204,7 +204,7 @@
     vs50: ["vs 50D", "%", "Close vs the 50-day simple moving average."],
     vs150: ["vs 150D", "%", "Close vs the 150-day simple moving average."],
     vs200: ["vs 200D", "%", "Close vs the 200-day simple moving average."],
-    fromHigh: ["Off 52w high", "%", "How far under the 52-week high."],
+    fromHigh: ["Off 52w high", "%", "How far under the highest close of the last 52 weeks."],
     aboveLow: ["Above 52w low", "%", "How far above the 52-week low."],
     fromAth: ["Off ATH", "%", "How far under the all-time high close."],
     mcap: ["Mcap", "₹cr", "Market capitalisation in ₹ crore."],
@@ -613,7 +613,7 @@
     const lastSq = sq.length ? sq[sq.length - 1] : null;
     if (lastSq && sessionsSince(lastSq) <= (S.R.tags.squat_lookback_sessions || 20))
       t.push(["amber", "Squat", `Went above the pivot during the day on ${lastSq} but closed back under it (hollow amber ring on the chart).`]);
-    if (r.fpd && sessionsSince(r.fpd) <= 10) t.push(["red", "Failed poke", `Closed above the base's highest close on ${r.fpd}, never cleared its highest high and closed back inside within 10 sessions (red dot).`]);
+    if (r.fpd && sessionsSince(r.fpd) <= 10) t.push(["red", "Failed poke", `Closed above the pivot on ${r.fpd}, but not above the highest price of the base, and closed back under the pivot within 5 sessions. The base goes on, with that close as its new pivot (red dot).`]);
     if (x.base && (x.M.shakeouts || 0) > 0) t.push(["blue", "Shakeout", "Undercut the base's low, closed back above it and never closed under that day's low again (blue dot under the candle)."]);
     const q = quadrant(r.SM.rs, r.SM.rsMom);
     if (q === "pow") t.push(["green", "Powering up", "Strong and gaining: RS at or above 50 and rising over the last month."]);
@@ -678,7 +678,7 @@
     return x;
   }
   const indQ = (ind) => { const g = ind && S.X.ind[ind]; return g ? quadrant(g[0], g[1]) : null; };
-  const QUADS = { pow: ["Powering up", "strong and gaining"], turn: ["Turning up", "weak but improving"], cool: ["Cooling off", "strong but losing pace"], fall: ["Falling behind", "weak and getting weaker"] };
+  const QUADS = { pow: ["Powering up", "strong and gaining"], turn: ["Turning up", "weak but improving"], cool: ["Cooling off", "strong but losing pace"], fall: ["Falling back", "weak and getting weaker"] };
   const indDot = (ind) => { const q = indQ(ind); return q ? `<i class="qd ${q}" data-tip="${esc(`${ind}: ${QUADS[q][0].toLowerCase()} (${QUADS[q][1]}). Industry RS ${Math.round(S.X.ind[ind][0])}, ${S.X.ind[ind][1] > 0 ? "+" : ""}${Math.round(S.X.ind[ind][1])} over the last month.`)}"></i>` : ""; };
   const tvSym = (r) => `${r.ser ? "NSE" : "BSE"}:${r.s.replace(/\.B$/, "").replace(/[&-]/g, "_")}`;          // TradingView writes M&M as M_M
   const tvLink = (r) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym(r))}`;
@@ -744,7 +744,7 @@
       c("tcount", M.tcount ?? "—", tipOf("tcount") + (M.cons && x.base.cons ? " Depths: " + x.base.cons.map((d) => d + "%").join(" → ") : ""));
     } else {
       const e = x.ep;
-      put("bo", `<div><span>Breakout${info("", "The first close above the pivot of a base that passed the screen the day before.")}</span><b>${esc(dMin(e.bo))}</b></div>`);
+      put("bo", `<div><span>Breakout${info("", "The day it closed above the pivot, from a base that passed the screen the day before. If it soon closes back under, it counts as a failed poke and leaves this list.")}</span><b>${esc(dMin(e.bo))}</b></div>`);
       c("pivot", inr(e.pivot));
       put("ext", `<div><span>From pivot${info("", "Today's close vs the pivot it broke out of.")}</span><b class="${cls(e.ext)}">${pct(e.ext)}</b></div>`);
       put("peak", `<div><span>Peak${info("", "Highest high since the breakout, vs the pivot.")}</span><b>${pct(e.peak, 0)}</b></div>`);
@@ -1645,7 +1645,7 @@
     const ret = (s, k) => { const a = (S.market.rets || {})[s]; return a ? a[k] : null; };
     const SMR = {
       mcap: ["Mcap", "Company size in ₹ crore.", (x) => x.SM.mcap, (v) => crore(v)],
-      t1: ["1d turnover", "Rupees traded today, NSE + BSE, ₹ crore.", (x) => x.t1, (v) => (v === null || v === undefined ? "NA" : "₹" + n2(v, v < 10 ? 1 : 0) + "cr")],
+      t1: ["1d turnover", "Rupees traded on NSE that day, ₹ crore (BSE for a stock listed only there).", (x) => x.t1, (v) => (v === null || v === undefined ? "NA" : "₹" + n2(v, v < 10 ? 1 : 0) + "cr")],
       turn: ["Median turnover", "Median daily traded value over 20 sessions, ₹ crore.", (x) => x.SM.turn, (v) => (v === null || v === undefined ? "NA" : "₹" + n2(v, v < 10 ? 1 : 0) + "cr")],
       rs: ["RS", "Strength against every listed stock, 1–99. 99 = strongest.", (x) => x.SM.rs, (v) => (v ?? "NA")],
       rsMom: ["RS Δ1m", "Change in the RS rating over a month.", (x) => x.SM.rsMom, (v) => (v ?? "NA")],
@@ -1655,7 +1655,7 @@
       vs50: ["vs 50-MA", "Close vs the 50-day average, %.", (x) => ((x.SM.listedSess ?? 999) >= 50 ? x.SM.vs50 : null), pctNA],
       vs150: ["vs 150-MA", "Close vs the 150-day average, %.", (x) => ((x.SM.listedSess ?? 999) >= 150 ? x.SM.vs150 : null), pctNA],
       vs200: ["vs 200-MA", "Close vs the 200-day average, %.", (x) => ((x.SM.listedSess ?? 999) >= 200 ? x.SM.vs200 : null), pctNA],
-      fromHigh: ["From 52w high", "How far under the 52-week high, %.", (x) => x.SM.fromHigh, (v) => (v === null || v === undefined ? "NA" : n2(v, 2) + "%")],
+      fromHigh: ["From 52w high", "How far under the highest close of the last 52 weeks, %.", (x) => x.SM.fromHigh, (v) => (v === null || v === undefined ? "NA" : n2(v, 2) + "%")],
       aboveLow: ["Above 52w low", "How far above the 52-week low, %.", (x) => x.SM.aboveLow, pctNA],
       fromAth: ["Off ATH", "How far under the all-time high close, %.", (x) => x.SM.fromAth, (v) => (v === null || v === undefined ? "NA" : n2(v, 2) + "%")],
       rv: ["Rel vol", "Today's volume ÷ the 20-day median.", (x) => x.rv, (v) => (v ? n2(v, 1) + "×" : "NA")],
@@ -1707,7 +1707,7 @@
               s: `${pct(e.ext, 1)} from the pivot · best ${pct(e.peak, 1)}`, t: `Broke out ${e.since === 0 ? "today" : `${dm(e.bo)}, ${e.since} session${e.since === 1 ? "" : "s"} ago`}.` });
           }
           if (e.since >= freshN && (!played || off[0] >= freshN)) ev.push({ i, d: calAdd(e.bo, freshN), k: "climb", h: "Climbing", t: `Held the breakout past the first ${freshN} sessions.` });
-          if (e.fp) ev.push({ i, d: e.bo, k: "fpoke", h: "Failed pokes before", t: `Poked above the pivot ${e.fp} time${e.fp === 1 ? "" : "s"} and fell back before this breakout held.` });
+          if (e.fp) ev.push({ i, d: e.bo, k: "fpoke", h: "Back inside", t: `Closed back at or under the ${pv} pivot within 10 sessions of this breakout, without a new high over the base.` });
           ev.push({ i, d: e.bo, k: "bo", h: "Breakout", t: boLine });
           ev.push({ i, d: e.start, k: "join", h: "New base", t: `A new base under ${pv} — ${n2(M.baseWk, 0)} weeks, ${n2(M.baseDepth, 1)}% deep.` });
         }
@@ -1845,7 +1845,7 @@
     const last = (k, back = 0) => { const a = B.series[k] || []; return a[a.length - 1 - back]; };
     const sumRows = [["n", "Stocks in the universe"], ["up", "% up today"], ["sma20", "% above 20-day"], ["sma50", "% above 50-day"], ["sma200", "% above 200-day"], ["uptrend", "% in confirmed uptrend"], ["tt", "% on trend template"], ["nh", "New 52-week highs"], ["nl", "New 52-week lows"], ["ath5", "% within 5% of ATH"], ["bo", "Base breakouts"], ["sq", "Squats"]];
     el.innerHTML = `<div class="row" style="margin-bottom:10px"><div class="seg" id="tf">${[[21, "1M"], [63, "3M"], [126, "6M"], [252, "1Y"], [504, "2Y"], [1260, "5Y"], [0, "Max"]].map(([v, t]) => `<button data-v="${v}" class="${v === tf ? "on" : ""}">${t}</button>`).join("")}</div>
-      <span class="muted tiny">Universe: NSE stocks with price ≥ ₹${S.R.universe.min_price} and median turnover ≥ ₹${S.R.universe.min_turnover_cr} cr. Each day's numbers use only that day's data.</span></div>
+      <span class="muted tiny">Universe: every stock with price ≥ ₹${S.R.universe.min_price} and median turnover ≥ ₹${S.R.universe.min_turnover_cr} cr. Each day's numbers use only that day's data.</span></div>
       <div class="card" style="margin-bottom:14px;overflow:auto"><table class="t"><tr><th></th><th class="num">Today</th><th class="num">1 week ago</th><th class="num">1 month ago</th><th class="num">3 months ago</th></tr>
         ${sumRows.map(([k, t]) => `<tr><td>${t}</td>${[0, 5, 21, 63].map((b) => `<td class="num">${last(k, b) == null ? "—" : t[0] === "%" ? n2(last(k, b), 1) + "%" : last(k, b).toLocaleString("en-IN")}</td>`).join("")}</tr>`).join("")}</table></div>
       <div class="mgrid">
@@ -1998,7 +1998,7 @@
       ["Relative strength", "Average RS rating of your stocks (1–99; 50 = middle of the market). The small figure is its change over the last month.", null, (() => { const a = rs.filter((r) => r.SM.rs != null); const m = a.length ? a.reduce((t, r) => t + r.SM.rs, 0) / a.length : null; const dm = a.filter((r) => r.SM.rsMom != null); const mm = dm.length ? dm.reduce((t, r) => t + r.SM.rsMom, 0) / dm.length : null; return [m === null ? "—" : Math.round(m), mm === null ? "" : `${mm >= 0 ? "+" : ""}${n2(mm, 1)} in a month`, mm]; })()],
       ["Above the 50-day", "Closed above their 50-day moving average.", rs.filter((r) => has(r, "vs50", 50) && r.SM.vs50 > 0)],
       ["Above the 200-day", "Closed above their 200-day moving average.", rs.filter((r) => has(r, "vs200", 200) && r.SM.vs200 > 0)],
-      ["Confirmed uptrend", "Pass the trend template: price over the 50, 150 and 200-day lines, the lines stacked in order with the 200-day rising, at least 30% above the 52-week low and within 25% of the high.", rs.filter((r) => r.SM.tt)],
+      ["Confirmed uptrend", "Pass the strict trend template: price over the 50, 150 and 200-day lines, the lines stacked in order with the 200-day rising, at least 30% above the 52-week low, within 25% of the high, and RS 70 or more. (The Market page counts an easier rule under this name.)", rs.filter((r) => r.SM.tt)],
       ["Within 10% of the high", "Closed within 10% of their 52-week high.", rs.filter((r) => r.SM.fromHigh != null && r.SM.fromHigh <= 10)],
       ["Up at the last close", "Closed higher than the session before.", rs.filter((r) => r.chg > 0)],
     ];
@@ -2025,7 +2025,7 @@
       if (f) { x = { stage: "forming", base: f, M: f.M }; sc = { abbr: null }; scName = ""; }
     }
     if (x) return cardHTML({ r, ...x }, scName, sc);
-    return `<div class="card scard"><div class="hd"><div>${star(r.s)} <a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a><div class="nm">${esc(r.n)}</div></div>${pxHTML(r)}</div><canvas data-chart="${esc(r.s)}"></canvas><p class="muted tiny">No open base right now — at a new high or extended.</p><div class="tags">${factsHTML(r)}</div></div>`;
+    return `<div class="card scard"><div class="hd"><div>${star(r.s)} <a class="sym" href="#/stock/${encodeURIComponent(r.s)}">${esc(r.s)}</a><div class="nm">${esc(r.n)}</div></div>${pxHTML(r)}</div><canvas data-chart="${esc(r.s)}"></canvas><p class="muted tiny">No open base right now: at a new high, or the newest rest is younger than two weeks.</p><div class="tags">${factsHTML(r)}</div></div>`;
   }
 
   function watchlistPage() {
@@ -2327,7 +2327,7 @@
       <p class="muted tiny">Read across a row: green all the way means the group has led for three months; green only under 1D means the move is new.</p>
       <div id="h-members"></div>
 
-      <div class="h-head" id="breakouts"><h2>Breakouts <span class="muted tiny" style="font-weight:400">first close above a base's pivot · liquid stocks</span></h2>
+      <div class="h-head" id="breakouts"><h2>Breakouts <span class="muted tiny" style="font-weight:400">closed above a base's pivot · liquid stocks</span></h2>
         <div class="row"><div class="seg" id="h-btf" title="Daily, weekly or monthly chart">${[["D", "D"], ["W", "W"], ["M", "M"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_btf", "D") ? "on" : ""}">${t}</button>`).join("")}</div>
         <div class="seg" id="h-bp">${[[1, "Today"], [5, "This week"], [21, "This month"]].map(([v, t]) => `<button data-v="${v}" class="${v === store.get("home_bp", 1) ? "on" : ""}">${t}</button>`).join("")}</div>
         <div class="seg" id="h-bg">${[["screen", "By screen"], ["ind", "By industry"], ["mcap", "By market cap"]].map(([k, t]) => `<button data-k="${k}" class="${k === store.get("home_bg", "screen") ? "on" : ""}">${t}</button>`).join("")}</div></div></div>
@@ -2339,7 +2339,7 @@
         <label class="tiny"><input type="checkbox" id="h-fall" ${store.get("home_fall", false) ? "checked" : ""}> Include routine filings</label></div></div>
       <div class="seg h-fc" id="h-fc"></div>
       <div id="h-fl"></div>
-      <p class="muted tiny">From NSE's public announcements feed, read every 15 minutes on weekdays. Each line is the exchange's own description of the filing; open "filing" for the document.</p>
+      <p class="muted tiny">From NSE's public announcements feed, collected through the day and shown here with the evening update. Each line is the exchange's own description of the filing; open "filing" for the document.</p>
     </div>`;
 
     // index cards
@@ -2523,10 +2523,10 @@
       vcp: { name: VCP, label: "VCP", intro: "A market leader that pauses, then coils tighter and quieter until it breaks out.", concepts: [
         ["up", "Prior uptrend", `It is already a leader before it rests: RS ${lo(VCP, "rs", 70)} or better.`],
         ["base", "The base", `A real pause of ${lo(VCP, "baseWk", 3)}+ weeks that never falls more than ${hi(VCP, "baseDepth", 35)}% from its high.`],
-        ["con", "Contractions", `Each pull-back is smaller than the one before. The tightening dial: the daily range in the base's 2nd half is at most ${hi(VCP, "coil", 0.9)}× the 1st half's.`],
-        ["vol", "Volume dry-up", `Trading in the 2nd half fades to ${hi(VCP, "dry", 0.9)}× the 1st half or less: sellers are running out, while up days still carry more volume than down days.`],
+        ["con", "Contractions", `In the best bases each pull-back is smaller than the one before (the Minervini VCP screen demands it). The tightening dial: the daily range in the base's 2nd half is at most ${hi(VCP, "coil", 0.9)}× the 1st half's.`],
+        ["vol", "Volume dry-up", `Trading in the 2nd half fades to ${hi(VCP, "dry", 0.9)}× the 1st half or less: sellers are running out. Best when up days still carry more volume than down days.`],
         ["piv", "The pivot", "The highest close of the base: the lid the price has to clear."],
-        ["bo", "Breakout", "A close above the pivot. The pattern is complete on that day."],
+        ["bo", "Breakout", "A close above the pivot that holds. The pattern is complete on that day."],
         ["climb", "Climbing", "Sellers are gone and buyers lead. From here it moves through the same stages you see on the Screens page."]] },
       sky: { name: SKY, label: "Blue sky", intro: "Basing at its all-time high: above every price it has ever traded, so every owner is in profit and nobody is waiting to sell into a rally.", concepts: [
         ["sky", "Blue sky", "It sits at its all-time high. There is open sky above and no old price levels to fight through."],
@@ -2621,7 +2621,7 @@
       </div>
 
       <h2 class="lrn-sec">How we narrow the market down <span class="muted">from the whole market to a handful</span></h2>
-      <p>The same checks run across the whole market every evening: a stock earns its place, it doesn't land on a hunch. Every number below is a dial you can move with <b>Edit screen</b>.</p>
+      <p>The same checks run across the whole market every evening: a stock earns its place, it doesn't land on a hunch. Every number below is a dial you can move with <b>Edit rules</b>.</p>
       <div class="lrn-funnel">${funnel.map(([h, d], i) => `<div class="card lrn-step" style="--w:${100 - i * 9}%"><span class="lrn-n big">${i + 1}</span><div><b>${esc(h)}</b><p>${esc(d)}</p></div></div>`).join("")}</div>
       <div class="card lrn-cta"><div><b>Don't take our word for it.</b><p class="muted">Test every screen on years of data, with your own stop, exit and position rules.</p></div><a class="btn primary" href="#/backtest">Backtest →</a></div>
 
@@ -2633,13 +2633,13 @@
       <h2 class="lrn-sec">Under the hood</h2>
       <p>Every trading day after the NSE close, a free GitHub Action takes the official NSE end-of-day file for every listed equity (new listings join the day they appear), plus BSE-only stocks, finds the bases each stock has built, decides which screens it fits and at what stage, and publishes this site. While the market is open, prices and today's candle on every chart also update every 15 minutes (delayed up to about 20 minutes).</p>
       <h3>What is a base?</h3>
-      <p>A base starts on a <b>peak close</b>: a close higher than every close after it. That close is the base's <b>pivot</b> (its lid). The base lasts until a close goes above the pivot: the <b>breakout</b>. Bases nest. A stock pulling back from an all-time high is in a level-1 base (blue sky: nobody above is waiting to sell). A smaller base that forms on its right side, with a higher low, is an inner base (level 2, 3 …) with its own lower pivot. If the base around it breaks down, a breakout from the inner base that had gained under 4% leaves the lists too.</p>
+      <p>A base starts on a <b>peak close</b>: a close higher than every close after it. That close is the base's <b>pivot</b> (its lid). The base lasts until a close goes above the pivot and holds: the <b>breakout</b>. After a failed poke the base keeps its first day, and its pivot moves up to that close. Bases nest. A stock pulling back from an all-time high is in a level-1 base (blue sky: nobody above is waiting to sell). A smaller base that forms on its right side, with a higher low, is an inner base (level 2, 3 …) with its own lower pivot. If the base around it breaks down, a breakout from the inner base that had gained under 4% leaves the lists too.</p>
       <p>Bases are numbered <b>B1, B2 …</b> in the order they appear; counting the breakouts of the last 12 months, then the bases still open. A late-stage base (B5+) fails more often than an early one.</p>
       <h3>The measures</h3>
       <table class="t">${Object.entries(F).map(([k, [tt, u, d]]) => `<tr><td><b>${esc(tt)}</b>${u ? ` <span class="muted">(${esc(u)})</span>` : ""}</td><td>${esc(d)}</td></tr>`).join("")}</table>
       <h3>Marks on the charts</h3><ul>
         <li><b>Squat</b> (hollow amber ring): the day's high went above the pivot but the close fell back under it.</li>
-        <li><b>Failed poke</b> (red dot): closed above the base's highest close, never cleared its highest high, and closed back inside within 10 sessions. If the base then breaks down before the price closes higher, that close counts as its breakout after all, and the stock shows under Played out.</li>
+        <li><b>Failed poke</b> (red dot): closed above the pivot, but not above the highest price of the base, and closed back under the pivot within 5 sessions. The base goes on and its pivot moves up to that close. If the base then breaks down before the price closes higher, that close counts as its breakout after all, and the stock shows under Played out.</li>
         <li><b>Shakeout</b> (blue dot under the candle): undercut the base's low, closed back above it, and was never closed under again.</li>
         <li><b>HVQ / HVY / HVE</b>: the highest volume of the quarter / the year / ever.</li></ul>
       <h3>Every screen's rules</h3>${Object.entries(scr).map(([k, v]) => `<p><b>${esc(k)}</b> — ${esc(v.blurb || "")}<br><span class="muted tiny">${esc(v.combine ? `${v.mode === "all" ? "On all of" : "On any of"}: ${v.combine.join(", ")}` : ruleTxt(v.rules || {}))}</span></p>`).join("")}
@@ -2647,7 +2647,7 @@
       <h3>RS rating</h3><p>Each stock's 3, 6, 9 and 12-month returns are weighted 40/20/20/20 and ranked against every NSE and BSE stock that day, from 1 (weakest) to 99 (strongest). A stock needs a full year of prices to be ranked; before that it shows NA.</p>
       <h3>Alerts, watchlist and users</h3><ul>
         <li><b>Recent alerts</b>: every new base, fresh breakout, start of a climb and played-out stock, once, on the day it happens.</li>
-        <li><b>Price alerts</b>: a stock and a level; you are told the first time it touches or closes beyond it.</li>
+        <li><b>Price alerts</b>: a stock and a level; you are told the first time your condition comes true.</li>
         <li><b>Watchlist</b>: remembers the day and price you added each stock, with its health at the last close.</li>
         <li><b>Users</b>: each user's watchlist, alerts, notes and settings are kept apart${sync.on ? " and saved to your GitHub, the same on every device" : ""}.</li></ul>
       <h3>Data</h3><p>Stock list: NSE's EQUITY_L and price bands. Index membership: niftyindices.com. Prices: NSE's and BSE's daily files, with Yahoo Finance as a fallback and for intraday prices. Share counts: NSE's daily market-cap file. Sectors: Yahoo Finance. After a demerger the older prices are scaled so the chart has no false gap. Educational only, not investment advice.</p>
@@ -2815,7 +2815,7 @@
   // Kept per user in this browser. Each alert is checked against every daily bar from the day it was set,
   // then against the delayed live prices during the day. Once it fires it stays fired until re-armed.
   const PA_COND = {
-    touch: ["Candle touches the level", "the level is inside the day's range (low to high): crosses, closes beyond, or touches and turns back", (b, L) => b.l <= L && L <= b.h, (b) => b.c],
+    touch: ["Candle touches the level", "the level is inside the day's range (low to high): crosses it, or touches it and turns back. A jump over the level at the open does not count", (b, L) => b.l <= L && L <= b.h, (b) => b.c],
     touch_up: ["Touches or crosses above", "the day's high reaches the level", (b, L) => b.h >= L, (b) => b.h],
     close_up: ["Closes above", "a daily close at or above the level", (b, L) => b.c >= L, (b) => b.c],
     touch_down: ["Touches or falls below", "the day's low reaches the level", (b, L) => b.l <= L, (b) => b.l],
@@ -2902,7 +2902,7 @@
     };
     const nHit = l.filter((a) => a.hit).length;
     app().innerHTML = `<h1>Price alerts</h1>
-      <p class="muted">Add a stock and a price. From the day you add it, every day's candle is checked: you're told the first time the price touches the level or closes beyond it.
+      <p class="muted">Add a stock and a price. From the day you add it, every day's candle is checked: you're told the first time your condition comes true.
       During market hours the delayed live prices (updated every 15 minutes) are checked too; a "closes" alert waits for the day's close.
       Alerts are saved for <b>${esc(profiles.current())}</b> ${sync.on ? "on your GitHub, the same on every device" : "in this browser"}. There is no set limit: thousands fit.</p>
       <div class="card pa-form">
