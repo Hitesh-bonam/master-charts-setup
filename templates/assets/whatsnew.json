@@ -1,5 +1,10 @@
 [
  {
+  "d": "2027-01-02",
+  "t": "The chart is now at the top of every stock page",
+  "s": "Open a stock and you see its whole chart, without scrolling. The name, the price and the time buttons stay above it. Everything else opens on a click: Details (company, volume, results, NSE and BSE), Open in (TradingView, Google Finance, Screener.in, Investing) and Options (averages, RS line, bases, contractions, announcements, log, zoom). Long charts now name every year, and the base numbers in Base characteristics are the same as on the chart."
+ },
+ {
   "d": "2027-01-01",
   "t": "Clearer explanations, and two colours put right",
   "s": "Every explanation on the site was checked against the code, and corrected where it was not exact: a failed poke is a close back under the pivot within 5 trading days (not 10), and after it the base keeps its first day while its pivot moves up. The dot for the industry is now green when it is powering up (before, it had the same blue as turning up), and EMA 21 stays orange when you hide EMA 9."

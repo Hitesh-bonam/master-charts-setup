@@ -1422,42 +1422,49 @@
         : `<span class="muted">Not on this screen</span>${why.length ? `<div class="tiny muted sp-why">${why.slice(0, 3).map(esc).join("<br>")}${why.length > 3 ? `<br>+${why.length - 3} more` : ""}</div>` : ""}`}</td></tr>`;
     }).join("");
     const notes = store.get("notes", {});
+    const lq = liveQ(r.s), wlm = wlMeta()[r.s] || {}, nAl = store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length;
+    const pop = (id, label, tip, body) => `<div class="sp-pop"><button class="btn small" data-pop="${id}" aria-expanded="false" title="${tip}">${label} <span class="sp-car">▾</span></button><div class="sp-pan card" id="pan-${id}" hidden>${body}</div></div>`;
     app().innerHTML = `
-      <div class="stock-top"><div class="sp-title">
-        <h1>${star(r.s)} ${esc(r.n)} <span class="muted sp-sym">${esc(r.s)}</span></h1>
-        <div class="sp-links">${r.ser ? `<a class="pill" href="${nseLink(r)}" target="_blank" rel="noopener">NSE ↗</a>` : ""}
-          ${S.X.bse[r.s] ? `<a class="pill" href="${bseLink(r)}" target="_blank" rel="noopener">BSE ↗</a>` : ""}
-          <a class="pill" href="#/price-alerts?s=${encodeURIComponent(r.s)}" title="Get told when the price reaches a level">🔔 Price alert${(store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length || "") && " (" + store.get("palerts", []).filter((a) => a.s === r.s && !a.hit).length + ")"}</a>
-          <button class="pill sp-notes" id="notes-btn">${notes[r.s] ? "Notes ✎" : "Notes"}</button>
-          ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${/^\d/.test(r.band) ? `${esc(r.band)}%${r.ser === "BE" ? " · T2T" : ""} band` : "No price band"}</span>` : ""}</div>
-        <div class="muted">${esc(r.sec || "")}${r.ind ? " · " + indDot(r.ind) + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div>
-        <div class="tags sp-facts">${factsHTML(r)}</div></div>
-        <div class="sp-price">${(() => { const lq = liveQ(r.s); return lq ? `<b style="font-size:22px">${inr(lq[3])}</b> <span class="${cls(lq[5])}">(${pct(lq[5], 2)})</span>
-          <div class="tiny"><span class="mk-dot ${marketIsOpen() ? "on" : ""}"></span>${marketIsOpen() ? "Live" : "Last"} · ${esc(S.live.t.slice(11))} IST, delayed · H ${n2(lq[1])} L ${n2(lq[2])}</div>
-          <div class="muted tiny">${esc(dMin(S.R.asof))} close ${inr(r.c)} (${pct(r.chg, 2)}) · mcap ${crore(SM.mcap)}</div>` : `<b style="font-size:22px">${inr(r.c)}</b> <span class="${cls(r.chg)}">(${pct(r.chg, 2)})</span>
-          <div class="muted tiny">mcap ${crore(SM.mcap)} · as of ${esc(dMed(S.R.asof))}</div>`; })()}
-          ${(wlMeta()[r.s] || {}).d ? `<div class="tiny sp-added">★ In your watchlist since ${esc(new Date(wlMeta()[r.s].d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }))}${wlMeta()[r.s].c ? ` at ${inr(wlMeta()[r.s].c)} · <span class="${cls(r.c - wlMeta()[r.s].c)}">${pct((r.c / wlMeta()[r.s].c - 1) * 100)}</span> since` : ""}</div>` : ""}
-          <div class="muted tiny">O ${n2(r.o)} H ${n2(r.h)} L ${n2(r.l)} · Vol ${r.v.toLocaleString("en-IN")} (${n2(r.rv, 1)}× median) · ₹${n2(r.t1)} cr traded</div></div></div>
-      <div id="notes-box"></div>
-      ${wi >= 0 ? `<div class="row walk"><span class="muted tiny">Walking <b>${esc(walk.name)}</b>: ${wi + 1} of ${walk.syms.length}</span>
-        <button class="btn small" id="walk-p" ${wi === 0 ? "disabled" : ""}>‹ Previous</button><button class="btn small" id="walk-n" ${wi === walk.syms.length - 1 ? "disabled" : ""}>Next ›</button></div>` : ""}
-      <div class="row sp-ctl">
-        <div class="seg" id="rng">${["Fit", "1W", "1M", "3M", "6M", "YTD", "12M", "18M", "3Y", "5Y", "Max"].map((t) => `<button data-r="${t}">${t}</button>`).join("")}</div>
-        <div class="seg" id="tfm">${[["D", "Daily"], ["W", "Weekly"], ["M", "Monthly"]].map(([k, t]) => `<button data-k="${k}">${t}</button>`).join("")}</div>
-        <div class="seg" id="navb">${[["out", "−", "Zoom out"], ["in", "+", "Zoom in"], ["left", "←", "Back in time"], ["right", "→", "Forward in time"], ["last", "⇥", "Latest bar"]].map(([k, t, tip]) => `<button data-n="${k}" title="${tip}">${t}</button>`).join("")}</div>
-        <button class="btn small" id="fs" title="Full screen">⤢</button>
+      <div class="sp-bar">
+        <h1>${star(r.s)} <span class="sp-nm" title="${esc(r.n)}">${esc(r.n)}</span> <span class="muted sp-sym">${esc(r.s)}</span></h1>
+        <div class="sp-now"><b>${inr(lq ? lq[3] : r.c)}</b> <span class="${cls(lq ? lq[5] : r.chg)}">(${pct(lq ? lq[5] : r.chg, 2)})</span>${lq ? `<span class="tiny muted" title="Delayed price"><span class="mk-dot ${marketIsOpen() ? "on" : ""}"></span>${marketIsOpen() ? "Live" : "Last"} ${esc(S.live.t.slice(11))}</span>` : ""}</div>
+        ${wi >= 0 ? `<div class="walk" title="You are going through ${esc(walk.name)}"><button class="btn small" id="walk-p" title="Previous stock of ${esc(walk.name)}" ${wi === 0 ? "disabled" : ""}>‹</button><span class="muted tiny"><span class="walk-nm">${esc(walk.name)} · </span>${wi + 1} of ${walk.syms.length}</span><button class="btn small" id="walk-n" title="Next stock of ${esc(walk.name)}" ${wi === walk.syms.length - 1 ? "disabled" : ""}>›</button></div>` : ""}
+        <div class="sp-acts">
+          <a class="btn small" href="#/price-alerts?s=${encodeURIComponent(r.s)}" title="Get told when the price reaches a level">🔔<span class="sp-w"> Price alert</span>${nAl ? ` (${nAl})` : ""}</a>
+          <button class="btn small" id="notes-btn">${notes[r.s] ? "Notes ✎" : "Notes"}</button>
+          ${pop("info", "Details", "Company, volume, results and exchange pages", `<div class="sp-price">
+            ${lq ? `<div class="tiny"><span class="mk-dot ${marketIsOpen() ? "on" : ""}"></span>${marketIsOpen() ? "Live" : "Last"} · ${esc(S.live.t.slice(11))} IST, delayed · H ${n2(lq[1])} L ${n2(lq[2])}</div>
+            <div class="muted tiny">${esc(dMin(S.R.asof))} close ${inr(r.c)} (${pct(r.chg, 2)}) · mcap ${crore(SM.mcap)}</div>` : `<div class="muted tiny">mcap ${crore(SM.mcap)} · as of ${esc(dMed(S.R.asof))}</div>`}
+            <div class="muted tiny">O ${n2(r.o)} H ${n2(r.h)} L ${n2(r.l)} · Vol ${r.v.toLocaleString("en-IN")} (${n2(r.rv, 1)}× median) · ₹${n2(r.t1)} cr traded</div>
+            ${wlm.d ? `<div class="tiny sp-added">★ In your watchlist since ${esc(new Date(wlm.d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }))}${wlm.c ? ` at ${inr(wlm.c)} · <span class="${cls(r.c - wlm.c)}">${pct((r.c / wlm.c - 1) * 100)}</span> since` : ""}</div>` : ""}</div>
+            <div class="muted sp-sec">${esc(r.sec || "")}${r.ind ? " · " + indDot(r.ind) + esc(r.ind) : ""}${r.nind ? " · NSE: " + esc(r.nind) : ""}${(r.ix || []).length ? " · " + esc(r.ix.slice(0, 4).join(", ")) : ""}</div>
+            <div class="tags sp-facts">${factsHTML(r)}</div>
+            <div class="sp-links">${r.ser ? `<a class="pill" href="${nseLink(r)}" target="_blank" rel="noopener">NSE ↗</a>` : ""}
+              ${S.X.bse[r.s] ? `<a class="pill" href="${bseLink(r)}" target="_blank" rel="noopener">BSE ↗</a>` : ""}
+              ${r.band ? `<span class="pill" data-tip="NSE price band (circuit limit)">${/^\d/.test(r.band) ? `${esc(r.band)}%${r.ser === "BE" ? " · T2T" : ""} band` : "No price band"}</span>` : ""}</div>`)}
+        </div>
       </div>
-      <div class="row sp-ctl">
-        <div class="seg" id="mas">${BIG_MAS.map((m) => `<button data-m="${m}">${m.replace("sma", "MA ").replace("ema", "EMA ")}</button>`).join("")}</div>
-        <label class="tiny"><input type="checkbox" id="rsl"> RS line</label>
-        <label class="tiny"><input type="checkbox" id="anns"> Announcements</label>
-        <label class="tiny"><input type="checkbox" id="bss" checked> Bases</label><label class="tiny"><input type="checkbox" id="cons" checked> Contractions</label><label class="tiny"><input type="checkbox" id="logs"> Log</label>
-        <span class="tiny muted"><span style="color:var(--squat)">○</span> squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout</span>
-        <span style="flex:1"></span>
-        <a class="btn small" href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a>
-        ${isSme(r) ? "" : `<a class="btn small" href="${gfLink(r)}" target="_blank" rel="noopener">Google Finance ↗</a>`}
-        <a class="btn small" href="${scrLink(r)}" target="_blank" rel="noopener">Screener.in ↗</a>
-        <a class="btn small" href="${esc(invLink(r))}" target="_blank" rel="noopener" title="Opens this stock's chart on Investing.com">Investing ↗</a>
+      <div id="notes-box"></div>
+      <div class="sp-ctl">
+        <div class="seg" id="tfm">${[["D", "Daily"], ["W", "Weekly"], ["M", "Monthly"]].map(([k, t]) => `<button data-k="${k}" title="${t} candles">${t[0]}<span class="sp-w">${t.slice(1)}</span></button>`).join("")}</div>
+        <div class="seg" id="rng">${["Fit", "1W", "1M", "3M", "6M", "YTD", "12M", "18M", "3Y", "5Y", "Max"].map((t) => `<button data-r="${t}">${t}</button>`).join("")}</div>
+        <div class="sp-acts">
+          ${pop("links", "Open in", "This stock on other websites", `<a href="${tvLink(r)}" target="_blank" rel="noopener">TradingView ↗</a>
+            ${isSme(r) ? "" : `<a href="${gfLink(r)}" target="_blank" rel="noopener">Google Finance ↗</a>`}
+            <a href="${scrLink(r)}" target="_blank" rel="noopener">Screener.in ↗</a>
+            <a href="${esc(invLink(r))}" target="_blank" rel="noopener" title="Opens this stock's chart on Investing.com">Investing ↗</a>`)}
+          ${pop("opts", "Options", "Choose what the chart shows", `<div class="sp-oh">Lines</div>
+            <div class="row"><div class="seg" id="mas">${BIG_MAS.map((m) => `<button data-m="${m}">${m.replace("sma", "MA ").replace("ema", "EMA ")}</button>`).join("")}</div>
+            <label><input type="checkbox" id="rsl"> RS line</label></div>
+            <div class="sp-oh">On the chart</div>
+            <div class="sp-og"><label><input type="checkbox" id="bss" checked> Bases</label><label><input type="checkbox" id="cons" checked> Contractions</label>
+            <label><input type="checkbox" id="anns"> Announcements</label><label><input type="checkbox" id="logs"> Log</label></div>
+            <div class="sp-oh">Move the chart</div>
+            <div class="seg" id="navb">${[["out", "−", "Zoom out"], ["in", "+", "Zoom in"], ["left", "←", "Back in time"], ["right", "→", "Forward in time"], ["last", "⇥", "Latest bar"]].map(([k, t, tip]) => `<button data-n="${k}" title="${tip}">${t}</button>`).join("")}</div>
+            <div class="sp-oh">Signs</div>
+            <div class="tiny muted sp-key"><span style="color:var(--squat)">○</span> squat · <span style="color:var(--down)">●</span> failed poke · <span style="color:var(--ma1)">●</span> shakeout</div>`)}
+          <button class="btn small" id="fs" title="Full screen">⤢</button>
+        </div>
       </div>
       <div class="card bigchart" id="bigcard"><div class="chart-tip" id="ctip"></div><canvas id="big"></canvas>
         <div class="muted tiny" style="padding:4px 6px"><b>Drag</b> to move · <b>scroll / pinch</b> to zoom · <b>double-click</b> for the latest bar · arrow keys. Boxes = bases (pivot to low; green = all-time-high level, grey = inner) · dashed line = current pivot · HVQ/HVY/HVE = highest volume of the quarter / year / ever</div></div>
@@ -1466,12 +1473,33 @@
       <h3 style="margin:18px 0 8px">Announcements <span class="muted tiny" id="sp-ann-n"></span></h3><div id="sp-ann"></div>
       <div class="card" style="margin-top:16px"><h3 style="padding:12px 14px 0">On each screen</h3><table class="t">${stRows}</table></div>`;
 
+    // the chart takes the height that is left, so all of it is on the screen without scrolling
+    const fitBig = () => {
+      const c = $("#big"); if (!c || document.fullscreenElement) return;
+      const top = c.getBoundingClientRect().top + window.scrollY, phone = innerWidth <= 760;
+      $("#bigcard").style.setProperty("--bigh", Math.round(Math.max(phone ? 320 : 360, Math.min(900, innerHeight - top - 14))) + "px");
+    };
+    S.fitBig = fitBig; fitBig();
+    // Details, Open in, Options: one open at a time; a click outside or Esc closes it
+    const openPop = (id) => $$("[data-pop]").forEach((b) => {
+      const on = b.dataset.pop === id, pan = $("#pan-" + b.dataset.pop);
+      b.setAttribute("aria-expanded", on); pan.hidden = !on; pan.style.left = pan.style.right = "";
+      if (on) {                            // never past the edge of the screen
+        const w = document.documentElement.clientWidth, x = b.parentNode.getBoundingClientRect();
+        pan.style.right = Math.min(0, x.right - Math.max(pan.offsetWidth + 12, Math.min(x.right, w - 12))) + "px";
+      }
+    });
+    const popNow = () => { const b = $('[data-pop][aria-expanded="true"]'); return b ? b.dataset.pop : null; };
+    $$("[data-pop]").forEach((b) => (b.onclick = () => openPop(popNow() === b.dataset.pop ? null : b.dataset.pop)));
+    S.closePop = (e) => { if (!popNow()) return; if (e.type === "keydown") { if (e.key !== "Escape") return; const b = $('[data-pop="' + popNow() + '"]'); openPop(null); b.focus(); } else if (!e.target.closest(".sp-pop")) openPop(null); };
+    if (kept && kept.pop) openPop(kept.pop);
+
     // notes (kept in this browser)
     $("#notes-btn").onclick = () => {
       const box = $("#notes-box");
       if (box.innerHTML) { box.innerHTML = ""; return; }
       box.innerHTML = `<div class="card editor"><b>Your notes on ${esc(r.s)}</b> <span class="muted tiny">${sync.on ? "saved for " + esc(profiles.current()) + ", on every device" : "saved in this browser only"}</span>
-        <textarea id="notes-t" rows="4" style="width:100%;margin-top:6px">${esc(store.get("notes", {})[r.s] || "")}</textarea></div>`;
+        <textarea id="notes-t" rows="3" style="width:100%;margin-top:6px">${esc(store.get("notes", {})[r.s] || "")}</textarea></div>`;
       $("#notes-t").oninput = (e) => { const all = store.get("notes", {}); if (e.target.value.trim()) all[r.s] = e.target.value; else delete all[r.s]; store.set("notes", all); $("#notes-btn").textContent = all[r.s] ? "Notes ✎" : "Notes"; };
       $("#notes-t").focus();
     };
@@ -1495,7 +1523,7 @@
     early("#tfm button", "bigtf", "D", "k");
     const boxes = ["bss", "cons", "logs"], ticks = () => Object.fromEntries(boxes.map((k) => [k, $("#" + k).checked]));
     if (kept) boxes.forEach((k) => { $("#" + k).checked = kept[k]; });
-    S.view = { sym, get: () => ({ ...(kept || {}), ...(picked || !kept ? { range: picked || range0, bars: 0 } : {}), tfm: store.get("bigtf", "D"), gen: S.R.generated, ...ticks() }) };
+    S.view = { sym, get: () => ({ ...(kept || {}), ...(picked || !kept ? { range: picked || range0, bars: 0 } : {}), tfm: store.get("bigtf", "D"), gen: S.R.generated, pop: popNow(), ...ticks() }) };
     const D = await chartOf(sym);
     if (rt !== routeSeq) return;
     const cvRef = { cv: $("#big") };
@@ -1574,7 +1602,7 @@
       $$("#rng button").forEach((x) => x.classList.toggle("on", !zoomed && x.dataset.r === range));
       draw();
     }
-    S.view = { sym, get: () => { const on = $("#rng button.on"); return { tfm, range: on ? on.dataset.r : null, bars: on ? 0 : opts.bars, end: opts.end, mark: opts.mark, gen: S.R.generated, ...ticks() }; } };
+    S.view = { sym, get: () => { const on = $("#rng button.on"); return { tfm, range: on ? on.dataset.r : null, bars: on ? 0 : opts.bars, end: opts.end, mark: opts.mark, gen: S.R.generated, pop: popNow(), ...ticks() }; } };
     $$("#rng button").forEach((b) => (b.onclick = () => {
       range = b.dataset.r; opts.bars = span(range); opts.end = null; store.set("bigrange", range);
       $$("#rng button").forEach((x) => x.classList.toggle("on", x === b)); draw();
@@ -1613,9 +1641,9 @@
     const yearAgo = S.R.cal[Math.max(0, S.R.cal.length - 253)];
     const cols = [
       ...r.f.map((f) => ({ kind: "f", x: f, M: f.M, SMx: SM, pivot: f.M.pivot, bo: null, start: f.start })),
-      ...r.e.filter((e) => e.bo >= yearAgo).map((e) => ({ kind: "e", x: e, M: e.M, SMx: e.SMb, pivot: e.pivot, bo: e.bo, start: e.start })),
-    ].sort((a, b) => ((b.bo || "9999") + b.start).localeCompare((a.bo || "9999") + a.start));
-    cols.forEach((c, i) => (c.no = cols.length - i));
+      ...r.e.filter((e) => e.num && e.bo >= yearAgo).map((e) => ({ kind: "e", x: e, M: e.M, SMx: e.SMb, pivot: e.pivot, bo: e.bo, start: e.start })),
+    ].sort((a, b) => b.x.num - a.x.num);   // newest first, with the same numbers as the labels on the chart
+    cols.forEach((c) => (c.no = c.x.num));
     const dmy = (s) => (s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "");
     const BC_ROWS = {
       pivot: ["Pivot (₹)", "The ceiling the stock had to clear — this base's breakout line.", (c) => "₹" + (+c.pivot).toLocaleString("en-IN", { maximumFractionDigits: 2 })],
@@ -3087,9 +3115,10 @@
   document.addEventListener("click", (e) => { const a = e.target.closest && e.target.closest('a[href^="#"]'); if (a) { scrollMem[location.hash.slice(1) || "/"] = window.scrollY; navByClick = (a.getAttribute("href").slice(1) || "/") !== (location.hash.slice(1) || "/"); } }, true);   // a link to the page already open changes nothing
 
   let resizeT = null;
+  ["pointerdown", "keydown"].forEach((k) => document.addEventListener(k, (e) => S.closePop && $(".sp-pop") && S.closePop(e)));
   window.addEventListener("resize", () => {
     clearTimeout(resizeT);
-    resizeT = setTimeout(() => $$("canvas").forEach((c) => c._re && c._re()), 150);     // every chart, or it stays stretched
+    resizeT = setTimeout(() => { if ($("#bigcard") && S.fitBig) S.fitBig(); $$("canvas").forEach((c) => c._re && c._re()); }, 150);     // every chart, or it stays stretched
   });
 
   async function start() {

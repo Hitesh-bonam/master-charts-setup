@@ -809,3 +809,27 @@ a.pill { text-decoration: none; }
   .tb-scr > label > select, .tb-scr > label > input[type=number] { flex: 1 1 0; min-width: 0; width: 0 !important; text-overflow: ellipsis; }
   .tb-scr > label:has(> .btn) { flex-basis: 100%; white-space: nowrap; }
 }
+
+/* stock page: one line with the name and price, one line with the time buttons, then the chart. The rest opens on a click */
+.sp-bar { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; margin: 8px 0 8px; }
+.sp-bar h1 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 20px; line-height: 1.3; min-width: 0; max-width: 100%; }
+.sp-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 460px; }
+.sp-now { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; } .sp-now b { font-size: 20px; font-weight: 650; }
+.sp-bar .walk { display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
+.sp-acts { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.sp-ctl { display: flex; align-items: center; gap: 8px 10px; margin: 0 0 8px; }
+.sp-car { font-size: 13px; line-height: 1; opacity: .75; }
+.sp-pop { position: relative; }
+.sp-pan { position: absolute; top: calc(100% + 6px); right: 0; z-index: 15; padding: 14px 16px; width: max-content; max-width: min(460px, calc(100vw - 24px)); box-shadow: 0 12px 32px rgba(16,24,40,.18); }
+.sp-pan[hidden] { display: none; }
+.sp-pan label { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; min-height: 30px; }
+.sp-oh { font-size: 12px; font-weight: 600; color: var(--muted); margin: 12px 0 6px; } .sp-oh:first-child { margin-top: 0; }
+.sp-og { display: grid; grid-template-columns: auto auto; gap: 2px 22px; justify-content: start; }
+.sp-key { font-size: 13px; }
+#pan-links { padding: 6px; } #pan-links a { display: block; padding: 9px 14px; border-radius: 9px; color: var(--ink); text-decoration: none; font-size: 13.5px; white-space: nowrap; } #pan-links a:hover { background: var(--chip); }
+#pan-info { width: 430px; } #pan-info .sp-sec { margin-top: 10px; font-size: 13.5px; line-height: 1.5; } #pan-info .sp-links { margin: 12px 0 0; } #pan-info .sp-price > div { line-height: 1.6; }
+[data-pop][aria-expanded="true"] { background: var(--chip); }
+.bigchart canvas { height: var(--bigh, min(68vh, 640px)); }
+@media (max-width: 1100px) { .sp-ctl { flex-wrap: wrap; } .walk-nm { display: none; } .sp-nm { max-width: 250px; } }
+@media (max-width: 760px) { .sp-bar { gap: 4px 10px; } .sp-bar h1, .sp-now b { font-size: 17px; } .sp-nm { max-width: 58vw; } .sp-bar .sp-acts { margin-left: 0; } .sp-ctl #rng { order: 3; flex: 1 1 100%; } .sp-ctl .sp-acts { margin-left: auto; } .sp-ctl #tfm button { padding: 5px 13px; } .sp-pan label { min-height: 38px; } }
+@media (max-width: 1000px) { .sp-w { display: none; } }

@@ -147,9 +147,12 @@
       if (m !== lastM && lastM !== -1) monthIdx.push(i);
       lastM = m;
     }
-    const every = Math.max(1, Math.ceil(monthIdx.length / Math.max(1, Math.floor(plotW / 60))));
+    const fit = Math.max(1, Math.floor(plotW / 60)), every = Math.max(1, Math.ceil(monthIdx.length / fit));
+    // long charts: always the same months of the year, January among them, so every year is named
+    const step = every > 2 ? [3, 4, 6, 12, 24, 36, 60].find((s) => monthIdx.length / s <= fit) || 120 : 0;
+    const named = (i, k) => { if (!step) return k % every === 0; const y = +d.dates[i].slice(0, 4), m = +d.dates[i].slice(5, 7) - 1; return step <= 12 ? m % step === 0 : m === 0 && y % (step / 12) === 0; };
     monthIdx.forEach((i, k) => {
-      if (k % every) return;
+      if (!named(i, k)) return;
       const x = Math.round(tx(i) - bw / 2) + 0.5;
       ctx.strokeStyle = col.grid; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, vTop + volH); ctx.stroke();
     });
@@ -358,7 +361,7 @@
     // ---- bottom axis: months, crosshair date
     ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = col.text; ctx.font = (big ? "11px" : "10px") + " Inter, system-ui, sans-serif";
     monthIdx.forEach((i, k) => {
-      if (k % every) return;
+      if (!named(i, k)) return;
       const dt = d.dates[i], mm = +dt.slice(5, 7);
       const x = tx(i) - bw / 2;
       if (x > padL + 14 && x < padL + plotW - 14) ctx.fillText(mm === 1 ? dt.slice(0, 4) : MONTHS[mm - 1], x, vTop + volH + 4);
